@@ -57,22 +57,20 @@ jobs:
           sudo -E apt-get clean || true
           df -hT
 
-      - name: Build System Setup
-        run: |
-          sudo -E apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential gawk git libncurses-dev zlib1g-dev libssl-dev \
-            python3 python3-setuptools python3-pip \
-            unzip file wget rsync subversion mercurial breezy autoconf automake libtool \
-            pkg-config libelf-dev libfuse-dev dos2unix jq dwarves flex bison gperf \
-            libtool-bin gettext texinfo libltdl-dev libjson-c-dev libnl-3-dev \
-            libnl-genl-3-dev libpcap-dev libreadline-dev libusb-1.0-0-dev \
-            libblkid-dev uuid-dev libmount-dev libpcre2-dev \
-            libglib2.0-dev libpixman-1-dev meson ninja-build bc patch diffstat ccache
-          sudo -E apt-get clean
-
       - name: Checkout
         uses: actions/checkout@v7.0.0
+
+      - name: Build System Setup
+        run: sudo bash wrt_core/setup_ci_environment.sh
+
+      - name: Install BQ3588C image build tools
+        if: inputs.model == 'bq3588c_immwrt'
+        run: sudo apt-get install -y e2fsprogs gdisk
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
 
       - name: Set Build Date and Timezone
         env:
@@ -143,7 +141,7 @@ jobs:
         run: |
           available_gb=$(df --output=avail -BG . | tail -n 1 | tr -dc '0-9')
           required_gb=20
-          if [[ "${{ inputs.model }}" == "MEDIATEK-WIFI-YES" || "${{ inputs.model }}" == "S20P-WIFI-YES" ]]; then
+          if [[ "${{ inputs.model }}" == "MEDIATEK-WIFI-YES" ]]; then
             required_gb=35
           fi
           if (( available_gb < required_gb )); then
@@ -203,5 +201,5 @@ jobs:
           if [ -f ./action_build/Makefile ]; then
             make -C ./action_build clean || true
           fi
-          sudo rm -rf ./action_build/build_dir ./action_build/staging_dir/target-* ./action_build/bin ./firmware || true
+          rm -rf ./action_build/build_dir ./action_build/staging_dir/target-* ./action_build/bin ./firmware
           df -hT

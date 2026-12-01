@@ -8,34 +8,9 @@ on:
         required: true
         description: Device Model
         type: choice
-        default: jdcloud_ipq60xx_immwrt
+        default: S20P-WIFI-YES
         options:
-          - aliyun_ap8220_immwrt
-          - aliyun_ap8220_libwrt
-          - cmcc_rax3000m_immwrt
-          - S20L-WIFI-YES
           - S20P-WIFI-YES
-          - S20-WIFI-NO
-          - gemtek_w1701k_immwrt
-          - jdcloud_ax6000_immwrt
-          - jdcloud_ax6000_immwrt_honk
-          - jdcloud_ipq60xx_immwrt
-          - jdcloud_ipq60xx_libwrt
-          - link_nn6000v2_immwrt
-          - linksys_mx4x00_immwrt
-          - MEDIATEK-WIFI-NO
-          - MEDIATEK-WIFI-YES
-          - n1_immwrt
-          - qihoo_360v6_immwrt
-          - redmi_ax5_immwrt
-          - redmi_ax6_immwrt
-          - redmi_ax6_libwrt
-          - redmi_ax6000_immwrt21
-          - zn_m2_immwrt
-          - zn_m2_libwrt
-          - x64_immwrt
-          - nokia_040g_immwrt
-          - velocloud_5x0_immwrt
       add_fragments:
         required: false
         description: Add config fragments, comma separated
@@ -111,18 +86,20 @@ jobs:
           sudo -E apt-get clean || true
           df -hT
 
-      - name: Build System Setup
-        run: |
-          sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
-          sudo -E apt -yqq install dos2unix
-          sudo -E apt -yqq install libfuse-dev
-          sudo -E apt -yqq autoremove --purge
-          sudo -E apt -yqq autoclean
-          sudo -E apt -yqq clean
-          sudo -E systemctl daemon-reload
-
       - name: Checkout
         uses: actions/checkout@v7.0.0
+
+      - name: Build System Setup
+        run: sudo bash wrt_core/setup_ci_environment.sh
+
+      - name: Install BQ3588C image build tools
+        if: inputs.model == 'bq3588c_immwrt'
+        run: sudo apt-get install -y e2fsprogs gdisk
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
 
       - name: Set Build Date and Timezone
         env:
@@ -195,7 +172,7 @@ jobs:
         run: |
           available_gb=$(df --output=avail -BG . | tail -n 1 | tr -dc '0-9')
           required_gb=20
-          if [[ "${{ inputs.model }}" == "MEDIATEK-WIFI-YES" || "${{ inputs.model }}" == "S20P-WIFI-YES" ]]; then
+          if [[ "${{ inputs.model }}" == "MEDIATEK-WIFI-YES" ]]; then
             required_gb=35
           fi
           if (( available_gb < required_gb )); then
@@ -285,7 +262,19 @@ jobs:
           WHOAMI: ZqinKing
 
       - name: Prepare Release Body
+        env:
+          MODEL: ${{ inputs.model }}
         run: |
+          if [[ "$MODEL" == "bq3588c_immwrt" ]]; then
+            cat > release_body.txt <<'EOF'
+          Bearkey BQ3588C ImmortalWrt
+
+          `ext4-combined.img.gz` 是内含 RKdev 主线 U-Boot 的整盘镜像。可解压后写入整盘，也可在 RKdev 恢复系统中选中同一个镜像刷入 eMMC 系统区。
+
+          物理网口和板载 Wi-Fi 属于 LAN，FM650-CN 的 USB NCM 接口为 WAN。
+          EOF
+            exit 0
+          fi
           echo "云编译发布" > release_body.txt
           echo "源码：${{ env.BUILD_SRC }}" >> release_body.txt
           echo "Kernel: ${{ env.KVER }}" >> release_body.txt
@@ -329,8 +318,17 @@ jobs:
           fail_on_unmatched_files: true
           body_path: ./release_body.txt
 
+      - name: Prune Older BQ3588C Releases
+        if: inputs.model == 'bq3588c_immwrt'
+        env:
+          CURRENT_TAG: ${{ env.BUILD_DATE }}_bq3588c_immwrt
+        run: |
+          gh release list --limit 100 --exclude-drafts --json tagName | \
+            jq -r --arg current "$CURRENT_TAG" '.[] | .tagName | select(endswith("_bq3588c_immwrt") and . != $current)' | \
+            while IFS= read -r tag; do gh release delete "$tag" --cleanup-tag --yes; done
+
       - name: Prune Old Monitored Releases
-        if: ${{ contains(fromJSON('["S20P-WIFI-YES"]')), inputs.model) }}
+        if: ${{ contains(fromJSON('["MEDIATEK-WIFI-YES","MEDIATEK-WIFI-NO","S20L-WIFI-YES","S20P-WIFI-YES","S20-WIFI-NO","jdcloud_ax6000_immwrt","jdcloud_ax6000_immwrt_honk"]'), inputs.model) }}
         env:
           MODEL: ${{ inputs.model }}
         run: |
