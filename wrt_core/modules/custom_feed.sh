@@ -568,7 +568,6 @@ install_custom_feed() {
         cups luci-app-cupsd \
         tailscale luci-app-tailscale ddnsto luci-app-ddnsto nps frp \
         luci-app-syncdial luci-app-taskplan \
-        vlmcsd luci-app-vlmcsd \
         luci-app-autoreboot
     )
     local required_feed_dirs=(
