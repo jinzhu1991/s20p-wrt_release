@@ -83,6 +83,16 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 - IPv6：模拟器 odhcpd running，但 slirp 无真实 DHCPv6-PD，仅 `fec0::/64` 默认路由，无全局地址，ping6 公网失败；列为模拟器限制，真机需测。
 - iStore：`/cgi-bin/luci/admin/store/` 200，软件列表可见，无 500/读取失败；未做界面安装（已用 apk/package restore 验证包管理）。
 
+
+### 7. 新增问题
+- **运行时切换注意**：仅改 UCI 后 `fw4 reload` 不会移除已存在的 `flow add @ft` / `flow add @fb` 规则；必须用 `/etc/init.d/firewall restart`（实测 count 从 2 → 0）。uci-default 在早于 firewall 启动的阶段运行，因此新装固件首次启动即为 0/0 且无 flow 规则。
+与修订（2026-12-02 晚间）
+
+- **发现问题**：上游 firewall 默认 `flow_offloading=1` / `flow_offloading_hw=1`，但 NAT1（fullconenat-sonic）与 mwan3 策略路由与此互斥；README 声称默认全关，实际未落实。S20P 设备目录缺少关闭脚本（仅有 velocloud 设备有）。
+- **修订**：新增 `wrt_core/files/S20P-WIFI-YES/etc/uci-defaults/93-firewall-offload-off`，首次启动设 0/0，升级时保留用户显式设定；文件可执行位 755。
+- **验证**：模拟器 `BEFORE=1 → sh script → AFTER=0`，`fw4 reload` 成功。
+- **注意**：当前构建 `46885576714` 早于该提交，需在构建完成后再触发一次最终构建。
+
 ## 5. 待真机验证
 
 1. 完整刷写与回滚（GPT / factory / MAC / Docker 数据）
