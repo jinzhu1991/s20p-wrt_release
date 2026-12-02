@@ -112,3 +112,15 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 6. Tailscale 登录、OpenClash 真实订阅
 
 模拟器无法覆盖上述硬件/公网条件；通过模拟器不等于真机刷机完成。
+
+
+## 9. 最终构建与产物验证（2026-12-03）
+
+- 构建 `46892762640`：success，checkout `564b055`（含 `52f2ef9`）。
+- manifest：`all required packages present`，mwan3 3.6.12-r1、mihomo-meta 1.19.34、fullconenat-sonic 20261116-r1。
+- 干净 s20p eMMC 启动：LuCI 200；默认 `offload=0/0`、`fullcone=1`、`flow add=0`、`ttyd=0`、`smartdns=0` + 2 上游、mihomo 内核/软链、备份脚本/页面、wanb hotplug 就位。
+- `93-firewall-offload-off` 首启执行后自删（`offload_hook=no` 是预期）。
+- 内部：fullcone nft 2 条、mwan3 chain 141、Mihomo Meta v1.19.34、DNS 4 条 CNAME、baidu HTTP_OK、致命日志 0。
+- mwan3 默认接口 disabled（双 WAN 需用户配置）；手工配置后 hotplug 写表 3 默认路由，wanb 达到 online。
+- 模拟器限制：slirp 不支持公网 ICMP，wan 跟踪离线；`1.1.1.1` wget 重定向失败为 BusyBox 行为；宿主 guard 屏蔽 google。
+
