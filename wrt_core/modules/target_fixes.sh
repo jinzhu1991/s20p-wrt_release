@@ -151,6 +151,17 @@ apply_custom_feed_patches() {
             || echo "WARNING: istore_backend-lua.patch failed to apply cleanly - rebase needed" >&2
     fi
 
+    # quickstart moved its authenticated HTTP API to the unix socket
+    # /var/run/quickstart/http.sock (init passes --http-unix), but the shipped
+    # istore_backend.lua still dials TCP 127.0.0.1:3038. Every
+    # /cgi-bin/luci/istore/* request then returns 500 "connect failed" and the
+    # home page falls back to placeholders.
+    local istore_backend="$BUILD_DIR/feeds/custom_feed/luci-app-quickstart/luasrc/controller/istore_backend.lua"
+    if [ -f "$istore_backend" ] && ! grep -q 'quickstart/http.sock' "$istore_backend"; then
+        sed -i 's|local sock = nixio.connect("127.0.0.1", ISTOREOS_PORT)|local sock = nixio.socket("unix", "stream")\n  if sock then sock:connect("/var/run/quickstart/http.sock") end|' "$istore_backend"
+        echo "Patched istore_backend.lua to use quickstart HTTP unix socket"
+    fi
+
     # ttyd 1.7.7 + libwebsockets 5.1: lws_service() no longer blocks on the
     # libuv loop, so ttyd exits immediately after "Listening on port".
     # Run the loop directly instead (openwrt/packages#31418).
