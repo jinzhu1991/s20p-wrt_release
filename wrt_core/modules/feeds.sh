@@ -55,6 +55,11 @@ update_feeds() {
     sed -i '/^[^[:space:]]*[[:space:]]\+video[[:space:]]/d' "$FEEDS_PATH"
     sed -i '/[[:space:]]small8[[:space:]]/d' "$FEEDS_PATH"
     sed -i '/[[:space:]]custom_feed[[:space:]]/d' "$FEEDS_PATH"
+    # 上游 feeds.conf.default 里的 PON feeds 在公开 snapshot 源没有索引，
+    # 会把 distfeeds.list 写成 404 地址并让 apk 因 “stale repository” 拒绝执行。
+    # S20P 不需要 PON 驱动，直接从 feed 列表移除。
+    sed -i '/[[:space:]]pon_drivers[[:space:]]/d' "$FEEDS_PATH"
+    sed -i '/[[:space:]]pon_userspace[[:space:]]/d' "$FEEDS_PATH"
 
     append_feed_if_missing "$FEEDS_PATH" "openwrt_bandix" "src-git openwrt_bandix https://github.com/timsaya/openwrt-bandix.git;main"
     append_feed_if_missing "$FEEDS_PATH" "luci_app_bandix" "src-git luci_app_bandix https://github.com/timsaya/luci-app-bandix.git;main"
