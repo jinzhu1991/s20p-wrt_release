@@ -168,6 +168,10 @@ apply_custom_feed_patches() {
         fi
     fi
 
+    # The upstream custom_feed ships a stale .rej from an earlier patch; it
+    # ends up inside the image. Drop patch leftovers from the feed tree.
+    find "$BUILD_DIR/feeds/custom_feed" -name '*.rej' -delete 2>/dev/null
+
     # ttyd 1.7.7 + libwebsockets 5.1: lws_service() no longer blocks on the
     # libuv loop, so ttyd exits immediately after "Listening on port".
     # Run the loop directly instead (openwrt/packages#31418).
