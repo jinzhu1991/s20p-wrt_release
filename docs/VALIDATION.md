@@ -93,6 +93,15 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 - **验证**：模拟器 `BEFORE=1 → sh script → AFTER=0`，`fw4 reload` 成功。
 - **注意**：当前构建 `46885576714` 早于该提交，需在构建完成后再触发一次最终构建。
 
+
+### 8. UI 交互回归（2026-12-02 晚间）
+
+- iStore 四个标签页（已安装/全部软件/手动安装/维护）均可点击加载，无 500；后端 Unix socket 修复有效。
+- 定时备份页 200，表单与 CSRF token 齐全。
+- quickstart 首页 `备份与更新` 磁贴 href 为 `/cgi-bin/luci/admin/system/flash`；所有卡片 API 返回 200，页面约 9 秒渲染完成。
+- `flow_offloading` 运行时切换需 `/etc/init.d/firewall restart`（`fw4 reload` 不移除旧 flow 规则）；首次启动 uci-default 在 firewall 之前，不受影响。
+- wanb hotplug 脚本动态发现 mwan3 表号，模拟器下表 2 正确；本固件 mwan3 用动态表而非固定表 3。
+
 ## 5. 待真机验证
 
 1. 完整刷写与回滚（GPT / factory / MAC / Docker 数据）
