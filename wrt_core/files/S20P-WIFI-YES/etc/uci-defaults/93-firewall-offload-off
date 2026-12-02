@@ -1,0 +1,10 @@
+#!/bin/sh
+# NAT1 (fullconenat-sonic) and mwan3 policy routing do not work reliably with
+# MTK flow offloading. Upstream firewall defaults enable both; turn them off
+# on first boot so a fresh install matches the S20P design. On upgrades the
+# existing config is preserved, so an explicit user choice still wins.
+[ -f /etc/config/firewall ] || exit 0
+uci -q set firewall.@defaults[0].flow_offloading='0'
+uci -q set firewall.@defaults[0].flow_offloading_hw='0'
+uci -q commit firewall
+exit 0
