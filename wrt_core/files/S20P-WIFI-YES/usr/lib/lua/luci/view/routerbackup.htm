@@ -43,7 +43,7 @@
 			<div class="cbi-value-field">
 				<textarea name="exclude" rows="10" style="width:100%;font-family:monospace;"><% for _, e in ipairs(cfg.exclude) do %><%=esc(e)%>
 <% end %></textarea>
-				<div class="cbi-value-description">每行一个路径/通配符（相对 /），排除可重新下载的数据。备份包含配置凭据，请妥善保管 U 盘。</div>
+				<div class="cbi-value-description">每行一个路径/通配符（相对 /），排除可重新下载的数据。备份含 DDNS/Wi-Fi 等配置凭据，请妥善保管 U 盘；不包含 Docker 数据目录（如 /opt/docker）。</div>
 			</div>
 		</div>
 	</div>

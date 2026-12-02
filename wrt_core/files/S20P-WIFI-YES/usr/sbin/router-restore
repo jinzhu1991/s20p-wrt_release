@@ -27,22 +27,27 @@ if [ -f "$sha_file" ] && command -v sha256sum >/dev/null 2>&1; then
 fi
 [ "$mode" = "--check" ] && { echo "OK: $f"; wc -l < "$tmp"; exit 0; }
 
+stem=$(basename "$f" .tar.gz)
+stem=${stem#config-}
+dir=$(dirname "$f")
+meta="$dir/meta-$stem.txt"
+get_meta() { [ -f "$meta" ] && sed -n "s/^$1=//p" "$meta" | head -1; }
+saved_board=$(get_meta board)
+curr_board=$(ubus call system board 2>/dev/null | jsonfilter -e '@.board_name' 2>/dev/null)
+if [ -n "$saved_board" ] && [ -n "$curr_board" ] && [ "$saved_board" != "$curr_board" ]; then
+	echo "backup board '$saved_board' does not match this device '$curr_board'; refusing config restore"
+	exit 1
+fi
+
 list=""
 if [ "$mode" = "--packages" ]; then
-	stem=$(basename "$f" .tar.gz)
-	stem=${stem#config-}
-	dir=$(dirname "$f")
 	list="$dir/packages-$stem.txt"
-	meta="$dir/meta-$stem.txt"
 	if [ ! -f "$list" ] || [ ! -f "$meta" ]; then
 		echo "package manifest or metadata missing; refusing package restore"
 		exit 1
 	fi
-	get_meta() { sed -n "s/^$1=//p" "$meta" | head -1; }
 	saved_arch=$(get_meta arch)
-	saved_board=$(get_meta board)
 	curr_arch=$(apk --print-arch 2>/dev/null || uname -m)
-	curr_board=$(ubus call system board 2>/dev/null | jsonfilter -e '@.board_name' 2>/dev/null)
 	if [ -z "$saved_arch" ] || [ -z "$saved_board" ] ||
 	   [ "$saved_arch" != "$curr_arch" ] || [ "$saved_board" != "$curr_board" ]; then
 		echo "hardware/architecture mismatch; refusing package restore"
