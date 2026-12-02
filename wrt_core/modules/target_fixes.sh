@@ -151,6 +151,22 @@ apply_custom_feed_patches() {
             || echo "WARNING: istore_backend-lua.patch failed to apply cleanly - rebase needed" >&2
     fi
 
+    # ttyd 1.7.7 + libwebsockets 5.1: lws_service() no longer blocks on the
+    # libuv loop, so ttyd exits immediately after "Listening on port".
+    # Run the loop directly instead (openwrt/packages#31418).
+    local ttyd_dir="$BUILD_DIR/feeds/packages/utils/ttyd"
+    if [ -f "$ttyd_dir/src/server.c" ] && [ -f "$BASE_PATH/patches/ttyd-lws51-uv-run.patch" ]; then
+        if grep -q "uv_run(server->loop, UV_RUN_DEFAULT)" "$ttyd_dir/src/server.c"; then
+            echo "ttyd libwebsockets 5.1 patch already applied"
+        elif (cd "$ttyd_dir" && patch -p1 -N -r - -s < "$BASE_PATH/patches/ttyd-lws51-uv-run.patch"); then
+            echo "Applied ttyd libwebsockets 5.1 runtime patch"
+            rm -rf "$BUILD_DIR"/build_dir/target-*/ttyd-* 2>/dev/null
+            rm -f "$BUILD_DIR"/bin/packages/*/packages/ttyd-*.apk 2>/dev/null
+        else
+            echo "WARNING: ttyd-lws51-uv-run.patch failed to apply cleanly - rebase needed" >&2
+        fi
+    fi
+
     # appfilter bundles the LuCI ACL json that luci-app-oaf also ships;
     # apk rejects the duplicate file. The LuCI app is the proper owner.
     local oaf_mk="$BUILD_DIR/feeds/custom_feed/open-app-filter/Makefile"
