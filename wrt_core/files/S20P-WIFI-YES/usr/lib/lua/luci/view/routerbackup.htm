@@ -1,0 +1,90 @@
+<%+header%>
+<h2 name="content">定时配置备份</h2>
+
+<% if msg then %>
+<div class="alert-message" style="margin:10px 0;padding:8px 12px;background:#eef6ff;border-left:4px solid #2b7cff;">
+	<%=esc(msg)%>
+</div>
+<% end %>
+
+<form method="post" action="<%=url('admin/system/routerbackup')%>">
+	<input type="hidden" name="action" value="save" />
+	<div class="cbi-section">
+		<h3>备份设置</h3>
+		<div class="cbi-value">
+			<label class="cbi-value-title">启用定时备份</label>
+			<div class="cbi-value-field">
+				<input type="checkbox" name="enabled" value="1" <% if cfg.enabled then %>checked="checked"<% end %> />
+				<div class="cbi-value-description">每天 03:00 执行（/etc/crontabs/root）</div>
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title">目标挂载点</label>
+			<div class="cbi-value-field">
+				<input type="text" name="target" value="<%=esc(cfg.target)%>" placeholder="/mnt/sda1" />
+				<div class="cbi-value-description">U 盘或额外分区的挂载目录；留空则自动选第一个已挂载的 /mnt/*</div>
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title">子目录</label>
+			<div class="cbi-value-field">
+				<input type="text" name="subdir" value="<%=esc(cfg.subdir)%>" />
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title">保留份数</label>
+			<div class="cbi-value-field">
+				<input type="text" name="keep" value="<%=esc(cfg.keep)%>" size="6" />
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title">排除列表</label>
+			<div class="cbi-value-field">
+				<textarea name="exclude" rows="10" style="width:100%;font-family:monospace;"><% for _, e in ipairs(cfg.exclude) do %><%=esc(e)%>
+<% end %></textarea>
+				<div class="cbi-value-description">每行一个路径/通配符（相对 /），用于排除可重新下载的数据</div>
+			</div>
+		</div>
+	</div>
+	<div class="cbi-page-actions">
+		<input class="cbi-button cbi-button-save" type="submit" value="保存" />
+	</div>
+</form>
+
+<form method="post" action="<%=url('admin/system/routerbackup')%>" style="margin:10px 0;">
+	<input type="hidden" name="action" value="run" />
+	<input class="cbi-button cbi-button-apply" type="submit" value="立即备份" />
+	<span style="margin-left:10px;color:#666;">
+		当前目录：<%=esc(cfg.dir ~= "" and cfg.dir or "未配置")%>
+		<% if cfg.dir ~= "" then %>(<%=mounted and "已挂载" or "未挂载"%>)<% end %>
+	</span>
+</form>
+
+<div class="cbi-section">
+	<h3>已有备份</h3>
+	<table class="table cbi-section-table">
+		<tr class="tr cbi-section-table-titles">
+			<th class="th">文件</th><th class="th">大小</th><th class="th">时间</th><th class="th">操作</th>
+		</tr>
+		<% if #backups == 0 then %>
+		<tr><td colspan="4">暂无备份</td></tr>
+		<% end %>
+		<% for _, b in ipairs(backups) do %>
+		<tr class="tr cbi-section-table-row">
+			<td class="td"><%=esc(b.name)%></td>
+			<td class="td"><%=human(b.size)%></td>
+			<td class="td"><%=os.date("%Y-%m-%d %H:%M", b.mtime)%></td>
+			<td class="td">
+				<form method="post" action="<%=url('admin/system/routerbackup')%>" style="margin:0;"
+					onsubmit="return confirm('确定用该备份覆盖当前配置并重启？');">
+					<input type="hidden" name="action" value="restore" />
+					<input type="hidden" name="file" value="<%=esc(b.path)%>" />
+					<input class="cbi-button cbi-button-reset" type="submit" value="恢复" />
+				</form>
+			</td>
+		</tr>
+		<% end %>
+	</table>
+</div>
+
+<%+footer%>
