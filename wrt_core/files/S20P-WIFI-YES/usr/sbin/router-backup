@@ -9,6 +9,12 @@ config_get subdir main subdir "router-backup"
 config_get keep main keep 10
 
 [ "$enabled" = "1" ] || { logger -t router-backup "disabled"; exit 0; }
+case "$keep" in ''|*[!0-9]*) keep=10 ;; esac
+[ "$keep" -ge 1 ] || keep=1
+[ "$keep" -le 100 ] || keep=100
+case "$subdir" in
+	""|/*|*..*|*[!A-Za-z0-9._/-]*) logger -t router-backup "invalid subdir"; exit 1 ;;
+esac
 
 if [ -z "$target" ]; then
 	for d in /mnt/*; do
@@ -23,9 +29,10 @@ mkdir -p "$dir" || { logger -t router-backup "cannot create $dir"; exit 1; }
 host=$(cat /proc/sys/kernel/hostname 2>/dev/null || echo router)
 ts=$(date +%Y%m%d-%H%M%S)
 file="config-$host-$ts.tar.gz"
+tmpfile="$dir/.$file.tmp.$$"
 
 tmp=$(mktemp -d) || exit 1
-trap 'rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp"; rm -f "$tmpfile"' EXIT
 
 # file list: same rules as sysupgrade, then drop re-downloadable data
 sysupgrade -l > "$tmp/list" 2>/dev/null || { logger -t router-backup "sysupgrade -l failed"; exit 1; }
@@ -47,11 +54,20 @@ EXCL
 append_exclude() { [ -n "$1" ] && echo "$1" >> "$tmp/excl"; }
 config_list_foreach "main" exclude append_exclude
 
-tar --exclude-from="$tmp/excl" -czf "$dir/$file" -C / -T "$tmp/list.rel" 2>/dev/null \
+tar --exclude-from="$tmp/excl" -czf "$tmpfile" -C / -T "$tmp/list.rel" 2>/dev/null \
 	|| { logger -t router-backup "tar failed"; exit 1; }
+tar -tzf "$tmpfile" > "$tmp/archive.list" 2>/dev/null || {
+	logger -t router-backup "archive verification failed"
+	exit 1
+}
+grep -qx "etc/config/network" "$tmp/archive.list" || {
+	logger -t router-backup "exclude list removed required etc/config/network"
+	exit 1
+}
+mv "$tmpfile" "$dir/$file" || { logger -t router-backup "cannot finalize archive"; exit 1; }
 
 if command -v apk >/dev/null 2>&1; then
-	apk list --installed 2>/dev/null | awk '{print $1}' > "$dir/packages-$host-$ts.txt"
+	apk info 2>/dev/null | sort -u > "$dir/packages-$host-$ts.txt"
 else
 	opkg list-installed 2>/dev/null | awk '{print $1}' > "$dir/packages-$host-$ts.txt"
 fi
@@ -59,14 +75,21 @@ fi
 	echo "host=$host"
 	echo "date=$ts"
 	echo "version=$(sed -n 's/^DISTRIB_DESCRIPTION=//p' /etc/openwrt_release 2>/dev/null | tr -d '\"')"
+	echo "release=$(sed -n 's/^DISTRIB_RELEASE=//p' /etc/openwrt_release 2>/dev/null | tr -d '"')"
+	echo "target=$(sed -n 's/^DISTRIB_TARGET=//p' /etc/openwrt_release 2>/dev/null | tr -d '"')"
+	echo "arch=$(apk --print-arch 2>/dev/null || uname -m)"
+	echo "board=$(ubus call system board 2>/dev/null | jsonfilter -e '@.board_name' 2>/dev/null)"
 	echo "size=$(wc -c < "$dir/$file" 2>/dev/null)"
 } > "$dir/meta-$host-$ts.txt"
+if command -v sha256sum >/dev/null 2>&1; then
+	(cd "$dir" && sha256sum "$file" > "$file.sha256") || logger -t router-backup "warning: checksum generation failed"
+fi
 
 ls -1t "$dir"/config-*.tar.gz 2>/dev/null | tail -n +$((keep + 1)) | while read -r f; do
 	rm -f "$f"
 	b=$(basename "$f" .tar.gz)
 	s=${b#config-}
-	rm -f "$dir/packages-$s.txt" "$dir/meta-$s.txt"
+	rm -f "$dir/packages-$s.txt" "$dir/meta-$s.txt" "$f.sha256"
 done
 
 logger -t router-backup "backup ok: $dir/$file ($(wc -c < "$dir/$file") bytes)"

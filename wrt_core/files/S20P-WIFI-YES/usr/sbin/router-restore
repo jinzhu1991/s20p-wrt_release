@@ -1,53 +1,76 @@
 #!/bin/sh
-# Restore a config backup created by router-backup.
-#   router-restore --check <file>     validate only
-#   router-restore <file>             restore config, then reboot
-#   router-restore --packages <file>  restore config + reinstall missing packages
+# Restore config from a router-backup archive.
+#   --check <archive>     validate archive and optional checksum
+#   <archive>             restore config and reboot
+#   --packages <archive>  also reinstall missing non-base packages, same board only
 usage() { echo "usage: $0 [--check|--packages] <config-*.tar.gz>"; exit 1; }
-
 mode=""
 case "$1" in
 	--check|--packages) mode="$1"; shift ;;
 esac
 f="$1"
 [ -n "$f" ] && [ -f "$f" ] || usage
-tar -tzf "$f" 2>/dev/null | grep -qx "etc/config/network" || {
-	echo "not a valid config backup (etc/config/network missing)"; exit 1; }
 
-if [ "$mode" = "--check" ]; then
-	echo "OK: $f"
-	tar -tzf "$f" | wc -l
-	exit 0
+tmp=$(mktemp) || exit 1
+trap 'rm -f "$tmp"' EXIT
+tar -tzf "$f" > "$tmp" 2>/dev/null || { echo "invalid or truncated archive"; exit 1; }
+grep -qx "etc/config/network" "$tmp" || {
+	echo "not a valid config backup (etc/config/network missing)"; exit 1; }
+if grep -Eq '(^/|(^|/)\.\.(/|$))' "$tmp"; then
+	echo "unsafe archive path rejected"; exit 1
 fi
 
-# safety copy of the current config
-sysupgrade -b "/tmp/pre-restore-$(date +%Y%m%d-%H%M%S).tar.gz" 2>/dev/null
+sha_file="$f.sha256"
+if [ -f "$sha_file" ] && command -v sha256sum >/dev/null 2>&1; then
+	(cd "$(dirname "$f")" && sha256sum -c "$(basename "$sha_file")") || {
+		echo "backup checksum mismatch"; exit 1; }
+fi
+[ "$mode" = "--check" ] && { echo "OK: $f"; wc -l < "$tmp"; exit 0; }
 
+list=""
 if [ "$mode" = "--packages" ]; then
-	list="$(dirname "$f")/packages-$(basename "$f" | sed 's/^config-//; s/\.tar\.gz$//').txt"
-	if [ -f "$list" ]; then
-		echo "reinstalling missing packages from $list"
-		grep -vE '^(kernel|libc|base-files|kmod-)' "$list" | while read -r p; do
-			[ -n "$p" ] || continue
-			if command -v apk >/dev/null 2>&1; then
-				apk info -e "$p" >/dev/null 2>&1 || echo "$p"
-			else
-				opkg list-installed 2>/dev/null | grep -q "^$p " || echo "$p"
-			fi
-		done > /tmp/router-restore-pkgs.txt
-		if [ -s /tmp/router-restore-pkgs.txt ]; then
-			if command -v apk >/dev/null 2>&1; then
-				apk add $(cat /tmp/router-restore-pkgs.txt) || true
-			else
-				opkg install $(cat /tmp/router-restore-pkgs.txt) || true
-			fi
-		else
-			echo "no missing packages"
-		fi
+	stem=$(basename "$f" .tar.gz)
+	stem=${stem#config-}
+	dir=$(dirname "$f")
+	list="$dir/packages-$stem.txt"
+	meta="$dir/meta-$stem.txt"
+	if [ ! -f "$list" ] || [ ! -f "$meta" ]; then
+		echo "package manifest or metadata missing; refusing package restore"
+		exit 1
+	fi
+	get_meta() { sed -n "s/^$1=//p" "$meta" | head -1; }
+	saved_arch=$(get_meta arch)
+	saved_board=$(get_meta board)
+	curr_arch=$(apk --print-arch 2>/dev/null || uname -m)
+	curr_board=$(ubus call system board 2>/dev/null | jsonfilter -e '@.board_name' 2>/dev/null)
+	if [ -z "$saved_arch" ] || [ -z "$saved_board" ] ||
+	   [ "$saved_arch" != "$curr_arch" ] || [ "$saved_board" != "$curr_board" ]; then
+		echo "hardware/architecture mismatch; refusing package restore"
+		exit 1
 	fi
 fi
 
-sysupgrade -r "$f" || { echo "restore failed"; exit 1; }
+sysupgrade -b "/tmp/pre-restore-$(date +%Y%m%d-%H%M%S).tar.gz" 2>/dev/null
+sysupgrade -r "$f" || { echo "config restore failed"; exit 1; }
+
+if [ "$mode" = "--packages" ]; then
+	fail=0
+	while IFS= read -r pkg; do
+		case "$pkg" in
+			""|*[!A-Za-z0-9+_.-]*) continue ;;
+			kernel|libc|musl|base-files|busybox|apk|procd|ubus|netifd|fw4|firewall4|kmod-*) continue ;;
+		esac
+		if command -v apk >/dev/null 2>&1; then
+			apk info -e "$pkg" >/dev/null 2>&1 && continue
+			apk add "$pkg" >/dev/null 2>&1 || { echo "package install failed: $pkg"; fail=$((fail + 1)); }
+		else
+			opkg list-installed 2>/dev/null | grep -q "^$pkg " && continue
+			opkg install "$pkg" >/dev/null 2>&1 || { echo "package install failed: $pkg"; fail=$((fail + 1)); }
+		fi
+	done < "$list"
+	echo "package restore finished; failed packages=$fail"
+fi
+
 echo "config restored. Rebooting in 5 seconds (Ctrl-C to cancel)..."
 sleep 5
 reboot

@@ -9,20 +9,21 @@
 
 <form method="post" action="<%=url('admin/system/routerbackup')%>">
 	<input type="hidden" name="action" value="save" />
+	<input type="hidden" name="token" value="<%=token%>" />
 	<div class="cbi-section">
 		<h3>备份设置</h3>
 		<div class="cbi-value">
 			<label class="cbi-value-title">启用定时备份</label>
 			<div class="cbi-value-field">
 				<input type="checkbox" name="enabled" value="1" <% if cfg.enabled then %>checked="checked"<% end %> />
-				<div class="cbi-value-description">每天 03:00 执行（/etc/crontabs/root）</div>
+				<div class="cbi-value-description">每天 03:00 执行（/etc/crontabs/root）。新刷机默认关闭，请设置目标盘并启用。</div>
 			</div>
 		</div>
 		<div class="cbi-value">
 			<label class="cbi-value-title">目标挂载点</label>
 			<div class="cbi-value-field">
 				<input type="text" name="target" value="<%=esc(cfg.target)%>" placeholder="/mnt/sda1" />
-				<div class="cbi-value-description">U 盘或额外分区的挂载目录；留空则自动选第一个已挂载的 /mnt/*</div>
+				<div class="cbi-value-description">U 盘或额外分区的挂载目录；建议填写固定挂载点（如 /mnt/sd），避免误选临时盘。留空则自动选第一个已挂载的 /mnt/*</div>
 			</div>
 		</div>
 		<div class="cbi-value">
@@ -42,7 +43,7 @@
 			<div class="cbi-value-field">
 				<textarea name="exclude" rows="10" style="width:100%;font-family:monospace;"><% for _, e in ipairs(cfg.exclude) do %><%=esc(e)%>
 <% end %></textarea>
-				<div class="cbi-value-description">每行一个路径/通配符（相对 /），用于排除可重新下载的数据</div>
+				<div class="cbi-value-description">每行一个路径/通配符（相对 /），排除可重新下载的数据。备份包含配置凭据，请妥善保管 U 盘。</div>
 			</div>
 		</div>
 	</div>
@@ -53,6 +54,7 @@
 
 <form method="post" action="<%=url('admin/system/routerbackup')%>" style="margin:10px 0;">
 	<input type="hidden" name="action" value="run" />
+	<input type="hidden" name="token" value="<%=token%>" />
 	<input class="cbi-button cbi-button-apply" type="submit" value="立即备份" />
 	<span style="margin-left:10px;color:#666;">
 		当前目录：<%=esc(cfg.dir ~= "" and cfg.dir or "未配置")%>
@@ -79,6 +81,10 @@
 					onsubmit="return confirm('确定用该备份覆盖当前配置并重启？');">
 					<input type="hidden" name="action" value="restore" />
 					<input type="hidden" name="file" value="<%=esc(b.path)%>" />
+					<input type="hidden" name="token" value="<%=token%>" />
+					<label title="仅适用于同一设备型号和架构；需要可用软件源，内核和驱动包不会安装">
+						<input type="checkbox" name="packages" value="1" /> 同时恢复缺失软件（需要联网）
+					</label>
 					<input class="cbi-button cbi-button-reset" type="submit" value="恢复" />
 				</form>
 			</td>
