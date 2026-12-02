@@ -157,9 +157,15 @@ apply_custom_feed_patches() {
     # /cgi-bin/luci/istore/* request then returns 500 "connect failed" and the
     # home page falls back to placeholders.
     local istore_backend="$BUILD_DIR/feeds/custom_feed/luci-app-quickstart/luasrc/controller/istore_backend.lua"
-    if [ -f "$istore_backend" ] && ! grep -q 'quickstart/http.sock' "$istore_backend"; then
-        sed -i 's|local sock = nixio.connect("127.0.0.1", ISTOREOS_PORT)|local sock = nixio.socket("unix", "stream")\n  if sock then sock:connect("/var/run/quickstart/http.sock") end|' "$istore_backend"
-        echo "Patched istore_backend.lua to use quickstart HTTP unix socket"
+    if [ -f "$istore_backend" ]; then
+        if grep -q 'quickstart/http.sock' "$istore_backend"; then
+            echo "istore_backend.lua already uses the quickstart unix socket"
+        elif grep -q 'nixio.connect("127.0.0.1", ISTOREOS_PORT)' "$istore_backend"; then
+            sed -i 's|local sock = nixio.connect("127.0.0.1", ISTOREOS_PORT)|local sock = nixio.socket("unix", "stream")\n  if sock then sock:connect("/var/run/quickstart/http.sock") end|' "$istore_backend"
+            echo "Patched istore_backend.lua to use quickstart HTTP unix socket"
+        else
+            echo "WARNING: istore_backend.lua connect pattern not found - rebase needed" >&2
+        fi
     fi
 
     # ttyd 1.7.7 + libwebsockets 5.1: lws_service() no longer blocks on the
