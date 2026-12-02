@@ -1,37 +1,69 @@
 # CLX S20P（AX6000 Wi-Fi）固件构建仓库
 
-本仓库基于 [dqsq2e2/wrt_release](https://github.com/dqsq2e2/wrt_release) 二次开发，仅保留 **`S20P-WIFI-YES`** 一个设备配置，用于构建 CLX S20P（MT7986 / AX6000）的 ImmortalWrt 25.12 固件。
+本仓库用于构建 **CLX S20P / Super Gateway S20P**（MediaTek MT7986A，AX6000）的 ImmortalWrt 固件。仓库只保留 **`S20P-WIFI-YES`** 一个设备配置，避免多设备配置漂移。
 
-- 上游源码：`chasey-dev/immortalwrt-mt798x-rebase`（分支 `25.12`，稳定版）
-- 设备配置：`wrt_core/compilecfg/S20P-WIFI-YES.ini` + `wrt_core/deconfig/S20P-WIFI-YES.config`
-- 默认片段：`docker_deps`（Docker 运行依赖）
-- 已移除 `honk` 片段，以精简体积与编译时间
+## 当前方案
+
+- 上游源码：`VIKINGYFY/immortalwrt`，分支 `owrt`
+- 目标设备：`supergateway_s20p`
+- 配置片段：`docker_deps,istore`
+- NAT1：`fullconenat-sonic`（由上游内核/防火墙集成）
+- 构建产物：`immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin`
+
+历史来源：`dqsq2e2/wrt_release`；当前上游与设备型号已按 S20P 实机重建。
 
 ## 主要内置软件
 
-基础配置已包含：OpenClash、iStore、Samba4、UPnP、ttyd、Argon/Aurora 主题、TurboACC (MTK)、WOL Ultra、云闪付/axonhub 等。
+基础/系统：
 
-本次额外启用（以配置为准）：
+- Docker、iStore、LuCI、Samba4、UPnP、ttyd（网页终端，新装默认关闭）
+- Argon / Aurora 主题、TurboACC（MTK）、WOL Ultra、axonhub、quickstart
 
-- 代理/穿透：tailscale、frp、nps、ddns-go、easytier、lucky
-- 远程访问：ddnsto
-- DNS：smartdns
-- IPTV：msd_lite、udpxy、igmpproxy
-- 定时任务：taskplan
-- 多拨/负载均衡：mwan3、syncdial
-- 全锥 NAT：fullconenat-nft + luci-app-fullconenat（NAT1，需与硬件 offload 实测共存）
-- Web 服务：无 Caddy（已移除）
+网络/代理：
+
+- OpenClash + `mihomo-meta`（内核随固件附带，无需首次下载）
+- tailscale、frp/frps、ddnsto、easytier、lucky、nps
+- ddns-scripts + luci-app-ddns，脚本固定优先读取 `pppoe-wan`
+- mwan3 + luci-app-mwan3 + syncdial
+- smartdns、udpxy、igmpproxy
+- aria2、hd-idle、nlbwmon、taskplan
+
+已移除/不启用：
+
+- `vlmcsd`：APK 版本号导致构建失败
+- `msd_lite`：源码下载失败
+- `honk`：不再使用
+- `fullconenat-nft` 独立包：`owrt` 上游已集成 sonic fullcone
+
+## 本仓库新增能力
+
+1. **DDNS 取址修正**：`/etc/ddns/get_v4.sh`、`get_v6.sh` 固定优先 `pppoe-wan`，避免取到 wanb 地址。
+2. **开机修复 wanb 路由**：`99-wanb-mwan3-route` 在 wanb ifup 时把默认路由写入 mwan3 对应路由表。
+3. **SmartDNS 默认上游**：仅在用户未配置上游时补两个公共 DNS。
+4. **OpenClash 内核内置**：`mihomo-meta` + `/etc/openclash/core/clash_meta` 软链，首次启动不再下载内核。
+5. **定时配置备份/恢复**：
+   - LuCI：**系统 → 定时备份**
+   - `/usr/sbin/router-backup`、`/usr/sbin/router-restore`
+   - 支持 U 盘/额外分区、可配置路径/子目录/保留份数/排除列表
+   - 备份只取 `sysupgrade -l` 列表并排除可重新下载的数据，单份约 74 KB
+   - 带 SHA-256、设备型号/架构校验；跨设备恢复会被拒绝
+   - “同时恢复缺失软件”需显式勾选，且只装同名包、跳过 kernel/base/kmod
+6. **固件更新入口**：quickstart 的“固件更新”磁贴跳转到 LuCI 原生 sysupgrade 页面。
+7. **LuCI 首页修复**：istore backend 改为 quickstart Unix socket，并保留 TCP 3038 回退。
+8. **ttyd 兼容 lws 5.1**：补丁修复启动即退出；新装默认关闭，避免无密码时暴露网页 shell。
 
 ## 本地编译
 
 ```bash
 sudo apt -y update
 sudo apt -y full-upgrade
-sudo apt install -y dos2unix libfuse-dev jq dwarves
+sudo apt install -y dos2unix libfuse-dev jq dwarves gawk libncurses-dev
 sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
 
 git clone https://github.com/jinzhu1991/s20p-wrt_release.git
 cd s20p-wrt_release
+./build.sh S20P-WIFI-YES config_preview
+./build.sh S20P-WIFI-YES debug
 ./build.sh S20P-WIFI-YES
 ```
 
@@ -45,35 +77,42 @@ cd s20p-wrt_release
 
 ## GitHub Actions 云编译
 
-1. 打开仓库 **Actions → Build WRT**。
-2. 点击 **Run workflow**，`Device Model` 选择 **`S20P-WIFI-YES`**。
-3. 编译完成后在 Artifacts 下载固件（保留 3 天）。
+- **Build WRT**：手动触发，`Device Model` 选择 `S20P-WIFI-YES`，产出 Artifact。
+- **Upstream Watch**：每 6 小时检查上游；若 `main` 分支相关路径变化也会触发构建/发布。
+- 为避免一次 push 触发两次构建，整理性提交可使用 `[skip ci]`，随后手动触发 **Build WRT** 一次。
 
-## 编译与测试强制流程
+编译完成后在 Actions 的 Artifacts 下载固件。Release 由 upstream watch / release workflow 管理。
 
-每次改动必须按顺序执行（详见 [BUILD_CHECKLIST.md](BUILD_CHECKLIST.md)）：
+## 编译与测试流程
 
-1. `./build.sh S20P-WIFI-YES config_preview`
-2. `./build.sh S20P-WIFI-YES debug`（**强制**，未通过不得云编译）
-3. GitHub Actions 云编译
-4. 本地模拟器测试（**强制**，router-emulator + S20P 分区备份）
-5. 真机验证（Wi-Fi / HNAT / Full Cone 最终确认）
+见 [BUILD_CHECKLIST.md](BUILD_CHECKLIST.md)。当前验证记录见 [docs/VALIDATION.md](docs/VALIDATION.md)。
+
+强制流程：
+
+1. `config_preview`
+2. `debug`
+3. 云编译
+4. 模拟器启动与功能测试
+5. 真机验证（Wi-Fi 射频 / HNAT / Full Cone 最终行为）
 
 ## 重要说明
 
-- **硬件 NAT（MTK HNAT/WARP）** 与 **Full Cone NAT** 可能冲突：若断网或 fullcone 不生效，请二选一。
-- **mwan3 / syncdial** 默认不启用多拨；配置错误可能破坏默认路由，建议先单 WAN 验证。
-- 上游使用 `25.12` 稳定分支，避免 snapshot 的内核/驱动 breakage。
-- OAF（应用过滤）使用前需在「系统 → 启动项」启用 `appfilter`。
+- **硬件 offload 与 NAT1 / mwan3 互斥**：要 NAT1 和双拨就不要开 `flow_offloading` / `flow_offloading_hw`。当前默认全关。
+- **mwan3**：balanced + sticky；同一来源会固定在一条 WAN，多客户端才容易看到比例分流。
+- **新装无 root 密码**：首次启动请先设置密码，再启用 ttyd / OpenClash 管理入口。
+- **备份含敏感信息**：DDNS、Wi-Fi 等配置会进入备份，U 盘需妥善保管。备份不包含 Docker 数据目录。
+- **Docker data-root**：需放在 ext4 且有足够空间；vfat 不支持 symlink，overlay 根目录只有约 320 MB。
+- **真机刷机仍需谨慎**：刷前备份 GPT、factory、配置和 Docker 数据；确认回滚方案。
 
-## 项目结构（精简后）
+## 项目结构
 
 - `wrt_core/compilecfg/S20P-WIFI-YES.ini`：源码与片段配置
 - `wrt_core/deconfig/S20P-WIFI-YES.config`：设备与软件包配置
-- `wrt_core/deconfig/compile_base.config`：公共配置
-- `wrt_core/deconfig/fragments/`：可组合片段（含 `docker_deps`）
+- `wrt_core/deconfig/fragments/`：可组合片段
 - `wrt_core/modules/`：构建阶段脚本
-- `wrt_core/patches/`：补丁与注入文件
+- `wrt_core/patches/`：补丁
+- `wrt_core/files/S20P-WIFI-YES/`：注入到固件的设备专用文件/脚本
+- `.github/workflows/`：构建、发布、上游监控
 
 ## 许可证
 

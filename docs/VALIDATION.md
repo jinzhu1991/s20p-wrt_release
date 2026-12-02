@@ -1,0 +1,88 @@
+# S20P-WIFI-YES 验证记录
+
+更新时间：2026-12-02
+
+## 1. 已完成构建
+
+| 阶段 | Run / Release | 状态 |
+|---|---|---|
+| 首版线上固件 | `46680469548` | success，Artifact 195 MB |
+| DDNS 补齐版 | `46771621075` / release `26.12.02_07.58.57_S20P-WIFI-YES` | success |
+| 最终整合版 | 待构建 | 本地 13+ 提交尚未发布 |
+
+最终整合版包含：pon feed 修复、ttyd lws5 补丁、LuCI 首页 Unix socket + TCP 回退、固件更新入口、SmartDNS 默认上游、wanb 路由 hotplug、备份与恢复、OpenClash 内置 mihomo、安全加固。
+
+## 2. APK / 真机修复
+
+- `mwan3-3.6.12-r1.apk`、`luci-app-mwan3.apk` 已编译并安装真机，`apk upgrade --simulate` 通过。
+- 真机 wanb 掉线根因：
+  1. `macvlan1` 手工创建，重启丢失；
+  2. PPPoE 路由无 `via`，hotplug 取不到网关，mwan3 表为空。
+- 修复：持久化 `config device macvlan1` + hotplug 网关 fallback。
+- 结果：`wan online`、`wanb online`、`balanced`、`table 3 default via 1.83.96.1 dev pppoe-wanb`。
+
+## 3. 模拟器验证
+
+### 网络与服务
+
+- LuCI：200
+- 网络：10/10（LAN、DHCP、DNS、NAT、mwan3 双 WAN、切换/恢复）+ DNAT 通过
+- 服务：12 PASS / 1 FAIL（ttyd 已修）/ 1 SKIP（OpenClash 内核已补）
+- 73 个 LuCI 页面全部 200
+- 10 分钟稳定性：20/20 NAT 探测，0 致命日志
+
+### ttyd
+
+- 补丁：`lws_service` → `uv_run(server->loop, UV_RUN_DEFAULT)`
+- SDK 交叉编译出 `.23` ABI 的 apk 并安装到模拟器
+- 进程常驻、7681 LISTEN、HTTP 200
+- 浏览器登录并执行 `echo TTYD_LOGIN_OK > /tmp/ttyd_login_ok`，文件写出成功
+
+### LuCI 首页
+
+- `istore_backend.lua` 从 TCP 3038 改为 Unix socket，并保留 TCP 回退
+- launcher / network / disk / docker / device list API 全 200
+
+### SmartDNS / OpenClash / Docker
+
+- SmartDNS：补默认上游后 `nslookup` 正常
+- OpenClash：内置 mihomo 后启动正常；用宿主 mihomo 作上游，`curl -x http://127.0.0.1:7890 https://www.google.com` 经 OpenClash 返回 200
+- Docker：配代理后可 `docker pull nginx:alpine`；data-root 放 ext4 后 `docker run -p 8088:80` 成功，curl 200，卷挂载可读
+- Docker 注意：vfat U 盘不支持 symlink，overlay 根目录空间不足；需 ext4 data-root
+
+### 备份/恢复
+
+- 单份备份约 **74 KB**
+- `--check` 与 `sha256sum -c` 通过
+- 排除项若删掉 `etc/config/network`，备份失败
+- 同板 package restore 实测安装 `tree` 成功
+- 伪造 board metadata 时拒绝恢复
+- LuCI 页面：保存、立即备份、列表、恢复、CSRF；无 token POST → 403
+
+### 默认安全
+
+- ttyd 新装默认关闭（`91-ttyd-enable` 在没有显式配置时写 `enable=0`）
+- 恢复包默认只恢复配置；勾选后才恢复软件，且同板同架构才允许
+- 备份不加密（按要求），但页面提示包含 DDNS/Wi-Fi 等凭据
+
+## 4. 网络拓扑与隔离
+
+```text
+宿主机 LAN 192.168.5.0/24  ← 不桥接、不通 ARP
+QEMU WAN slirp: guest eth1 10.0.2.15，网关 10.0.2.2
+QEMU LAN slirp: guest br-lan 192.168.1.1，端口只绑定 127.0.0.1
+Tailnet 入口：宿主侧 Python 代理监听 100.99.99.2:{28080,28443,28022,...}
+```
+
+guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`、`100.64/10`、`169.254/16`。
+
+## 5. 待真机验证
+
+1. 完整刷写与回滚（GPT / factory / MAC / Docker 数据）
+2. Wi-Fi 射频、WED、MTK PPE/HNAT
+3. FullCone 任意源行为（需两个不同公网源）
+4. mwan3 比例负载（多客户端/多目的）与长期故障切换
+5. IPv6 全链路、IPTV 组播
+6. Tailscale 登录、OpenClash 真实订阅
+
+模拟器无法覆盖上述硬件/公网条件；通过模拟器不等于真机刷机完成。

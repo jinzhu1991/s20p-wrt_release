@@ -1,71 +1,122 @@
-# 编译与测试强制流程（S20P-WIFI-YES）
+# 编译与测试流程（S20P-WIFI-YES）
 
-> 本仓库只保留 `S20P-WIFI-YES` 一个设备。每次改动后，必须按以下顺序执行，禁止跳过。
+> 仓库只保留 `S20P-WIFI-YES`。每次改动都按以下顺序执行；除非用户明确授权，不要跳过。
 
-## 1. 编译前：本地 `config_preview`
+## 1. 编译前检查
+
 ```bash
 ./build.sh S20P-WIFI-YES config_preview
-```
-检查点：
-- 设备识别正确
-- fragments 组合正确（默认 `docker_deps`）
-- 没有意外的 fragment 被加入/移除
-
-## 2. 编译前：本地 `debug`（强制）
-```bash
 ./build.sh S20P-WIFI-YES debug
 ```
-检查点：
-- 必须成功执行到 `make defconfig` 并写出 `.config`
-- 日志中不能出现与**已选包**相关的 `has a dependency/build dependency ... does not exist`
-- 出现包名/依赖警告时，必须先修正再继续
+
+必须检查：
+
+- 设备识别为 `supergateway_s20p`
+- 片段只有 `docker_deps,istore`
+- 下游源码为 `VIKINGYFY/immortalwrt@owrt`
+- `debug` 成功写出 `.config`
+- 无与已选包相关的 `has a dependency/build dependency ... does not exist`
+- 关键包存在：`ddns-scripts`、`luci-app-ddns`、`mwan3`、`mihomo-meta`、`fullconenat-sonic`、`tailscale`、`frps`、`ddnsto`、`luci-app-store`
 
 本机依赖（Ubuntu）：
+
 ```bash
-sudo apt install -y gawk libncurses-dev
+sudo apt install -y gawk libncurses-dev dos2unix libfuse-dev jq dwarves
 ```
 
-## 3. 云编译
-只有第 1、2 步通过后，才允许触发 GitHub Actions：
-- Actions → **Build WRT** → `S20P-WIFI-YES`
+## 2. 构建
 
-## 4. 编译后：本地模拟器测试（强制）
-使用 `router-emulator` 对产物做启动与基础网络验证。
+避免重复构建：
 
-前提：
-- 已准备 S20P 的分区备份：`boot0`、`fip`、`factory` 等
-- 已编译 emulator：`router-emulator/build.sh`
+- 整理性提交可用 `[skip ci]`
+- 手动触发一次 **Actions → Build WRT → S20P-WIFI-YES**
+- 如要发布 Release，由 `Upstream Watch` / `release_wrt` 流程处理
 
-建议流程：
+构建后记录：
+
+- run ID 与 conclusion
+- Artifact 名称与大小
+- manifest 中关键包版本
+
+## 3. 产物验证
+
+下载 Artifact 后检查：
+
 ```bash
-# 1) 准备 S20P 板级数据目录
-mkdir -p ~/s20p-dump
-# 放入 boot0.bin / fip.bin / factory.bin
-
-# 2) 生成 eMMC 镜像
-tools/prepare-nand.sh --stock ~/s20p-dump --emmc --soc mt7986 \
-    --uboot cmcc_rax3000m-emmc-ddr4 clx_s20p snapshot ./emmc-s20p
-
-# 3) 启动模拟器
-./emulator.sh -P <preset> ...
+grep -E '^(mwan3|luci-app-mwan3|ddns-scripts|ddnsto|tailscale|frps|mihomo-meta|fullconenat-sonic|luci-app-store)' \
+  immortalwrt-mediatek-filogic.manifest
 ```
 
-模拟器检查点：
-- 能进入 U-Boot / 内核启动
-- 能进入 OpenWrt 系统（串口或 LuCI）
-- LAN/WAN 基本连通、DHCP 正常
-- 至少验证 Clash/代理/穿透等已内置服务可启动
+固件需验证：
 
-限制：
-- Wi-Fi 射频在模拟器中不发射，Wi-Fi 仍需真机验证
-- MTK HNAT/WARP、Full Cone NAT 的最终行为需真机确认
+- `sysupgrade` 镜像名包含 `supergateway_s20p`
+- 内核与设备树为 MT7986A / S20P
+- 镜像可被 `router-emulator` 用 S20P preset 启动
+
+## 4. 模拟器测试（强制）
+
+使用 `router-emulator` + S20P eMMC 分区备份。当前可用 preset：
+
+```text
+clx-s20p-artifact.ini
+  soc=mt7986
+  gmac0=mt7531
+  ports=lan1:lan2:lan3:lan4:-:wan
+  gmac1=rtl8221b
+  gmac1-phy-addr=7
+  port5=rtl8221b
+  port5-phy-addr=5
+  flash-type=emmc
+  openwrt=supergateway_s20p
+```
+
+WAN 用 QEMU slirp，LAN 为内部 `192.168.1.0/24`。端口只绑定 `127.0.0.1`；若从 Tailnet 访问，用宿主侧代理监听 Tailscale 地址。
+
+最低检查项：
+
+- LuCI：http://127.0.0.1:28080 → 200
+- SSH：127.0.0.1:28022
+- LAN：br-lan `192.168.1.1/24`、DHCP、DNS
+- WAN：slirp DHCP、默认路由、TCP 出网
+- NAT：SNAT / DNAT / FullCone 规则存在
+- mwan3：wan + wanb online、balanced 策略、切换/恢复
+- 首页：launcher / network / disk / docker 等 API 不再 500
+- 服务：ttyd、SmartDNS、OpenClash、Docker、DDNS、DDNSTO、定时任务
+- 备份：生成、校验、恢复、跨设备拒绝
+
+详细结果见 [docs/VALIDATION.md](docs/VALIDATION.md)。
+
+### 模拟器限制
+
+- Wi-Fi 只有 WMAC/AP 接口，没有真实射频
+- PPE/HNAT 硬件加速未模拟
+- slirp 无真实组播、单外部源 IP，FullCone 任意源行为无法完整验证
+- 普通 `reboot` 可能不复位，必要时用 `reboot -f`
 
 ## 5. 真机验证（最终）
-- 刷机前备份配置
-- 先验证基础联网 + LuCI
-- 再逐项启用 fullconenat / mwan3 / syncdial，确认无断网
+
+刷机前：
+
+1. 备份 GPT：`sgdisk -b <file> /dev/mmcblk0`
+2. 备份 factory 分区、mac地址、无线校准
+3. 备份 `/etc/config`、`/opt/docker`、`/mnt/sd` 中的用户数据
+4. 准备原厂固件回滚方案
+5. 设 root 密码后再启用 ttyd / OpenClash 管理入口
+
+刷机后：
+
+- 基础联网 + LuCI
+- WAN / WANb PPPoE 双拨
+- mwan3 balanced、sticky、故障切换
+- FullCone 入向（最好用两个公网源验证）
+- Wi-Fi 射频、WED/HNAT、硬件 offload 按需求确认
+- Docker data-root 指向 ext4 且有空间
+- 备份任务指向固定挂载点（如 `/mnt/sd`）
 
 ## 规则
-- **未跑 `debug` 不允许云编译。**
-- **未做模拟器/真机测试不允许发布 Release。**
-- 任何包名/依赖修正都必须同步写入 `custom_feed.sh` 或设备 `.config`，避免下次再犯。
+
+- 未跑 `debug` 不允许云编译
+- 未做模拟器验证不允许发布 Release
+- 未做真机/回滚准备不建议刷真机
+- 包名或依赖修正必须同步到 `custom_feed.sh` 或设备 `.config`
+- 固件默认值变更必须同步更新 `wrt_core/files/S20P-WIFI-YES/`
