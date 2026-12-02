@@ -76,6 +76,13 @@ Tailnet 入口：宿主侧 Python 代理监听 100.99.99.2:{28080,28443,28022,..
 
 guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`、`100.64/10`、`169.254/16`。
 
+
+### 6. 构建等待期间补充测试
+
+- 多客户端 mwan3 分流：两个 LAN 客户端、sticky=0、offload=0，向公网发流后策略计数 `0x100=182 packets`、`0x200=132 packets`，conntrack `mark=256/512` 各 12 条；证明 balanced 在多来源下分流正常。测试后恢复 sticky=1 / offload=1。
+- IPv6：模拟器 odhcpd running，但 slirp 无真实 DHCPv6-PD，仅 `fec0::/64` 默认路由，无全局地址，ping6 公网失败；列为模拟器限制，真机需测。
+- iStore：`/cgi-bin/luci/admin/store/` 200，软件列表可见，无 500/读取失败；未做界面安装（已用 apk/package restore 验证包管理）。
+
 ## 5. 待真机验证
 
 1. 完整刷写与回滚（GPT / factory / MAC / Docker 数据）
