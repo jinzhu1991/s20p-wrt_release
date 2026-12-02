@@ -1,0 +1,5 @@
+#!/bin/sh
+# daily scheduled backup; router-backup itself honors backup.main.enabled
+grep -q "router-backup" /etc/crontabs/root 2>/dev/null || \
+	echo "0 3 * * * /usr/sbin/router-backup" >> /etc/crontabs/root
+exit 0

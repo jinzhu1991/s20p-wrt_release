@@ -1,0 +1,49 @@
+#!/bin/sh
+# Scheduled config + package-list backup to a mounted USB/partition.
+# UCI: /etc/config/backup  (enabled, target, keep)
+. /lib/functions.sh
+config_load backup
+config_get_bool enabled main enabled 0
+config_get target main target ""
+config_get keep main keep 10
+
+[ "$enabled" = "1" ] || { logger -t router-backup "disabled"; exit 0; }
+
+if [ -z "$target" ]; then
+	for d in /mnt/*; do
+		[ -d "$d" ] && mountpoint -q "$d" && { target="$d"; break; }
+	done
+fi
+[ -n "$target" ] || { logger -t router-backup "no target mounted"; exit 1; }
+mountpoint -q "$target" || { logger -t router-backup "$target is not a mountpoint"; exit 1; }
+
+dir="$target/router-backup"
+mkdir -p "$dir" || { logger -t router-backup "cannot create $dir"; exit 1; }
+host=$(cat /proc/sys/kernel/hostname 2>/dev/null || echo router)
+ts=$(date +%Y%m%d-%H%M%S)
+file="config-$host-$ts.tar.gz"
+
+sysupgrade -b "$dir/$file" 2>/dev/null || { logger -t router-backup "sysupgrade -b failed"; exit 1; }
+
+if command -v apk >/dev/null 2>&1; then
+	apk list --installed 2>/dev/null | awk '{print $1}' > "$dir/packages-$host-$ts.txt"
+else
+	opkg list-installed 2>/dev/null | awk '{print $1}' > "$dir/packages-$host-$ts.txt"
+fi
+
+{
+	echo "host=$host"
+	echo "date=$ts"
+	echo "version=$(sed -n 's/^DISTRIB_DESCRIPTION=//p' /etc/openwrt_release 2>/dev/null | tr -d '\"')"
+} > "$dir/meta-$host-$ts.txt"
+
+# rotate: keep the newest $keep config archives and their sidecars
+ls -1t "$dir"/config-*.tar.gz 2>/dev/null | tail -n +$((keep + 1)) | while read -r f; do
+	rm -f "$f"
+	b=$(basename "$f" .tar.gz)
+	s=${b#config-}
+	rm -f "$dir/packages-$s.txt" "$dir/meta-$s.txt"
+done
+
+logger -t router-backup "backup ok: $dir/$file"
+echo "$dir/$file"

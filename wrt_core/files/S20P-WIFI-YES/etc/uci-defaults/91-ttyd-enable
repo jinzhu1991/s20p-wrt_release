@@ -1,0 +1,6 @@
+#!/bin/sh
+# Ship the LuCI web terminal enabled by default; keep an explicit user choice.
+[ -f /etc/config/ttyd ] || exit 0
+uci -q get ttyd.@ttyd[0].enable >/dev/null 2>&1 || uci set ttyd.@ttyd[0].enable=1
+uci commit ttyd
+exit 0

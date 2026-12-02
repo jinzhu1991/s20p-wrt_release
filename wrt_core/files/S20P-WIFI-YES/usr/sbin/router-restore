@@ -1,0 +1,53 @@
+#!/bin/sh
+# Restore a config backup created by router-backup.
+#   router-restore --check <file>     validate only
+#   router-restore <file>             restore config, then reboot
+#   router-restore --packages <file>  restore config + reinstall missing packages
+usage() { echo "usage: $0 [--check|--packages] <config-*.tar.gz>"; exit 1; }
+
+mode=""
+case "$1" in
+	--check|--packages) mode="$1"; shift ;;
+esac
+f="$1"
+[ -n "$f" ] && [ -f "$f" ] || usage
+tar -tzf "$f" 2>/dev/null | grep -qx "etc/config/network" || {
+	echo "not a valid config backup (etc/config/network missing)"; exit 1; }
+
+if [ "$mode" = "--check" ]; then
+	echo "OK: $f"
+	tar -tzf "$f" | wc -l
+	exit 0
+fi
+
+# safety copy of the current config
+sysupgrade -b "/tmp/pre-restore-$(date +%Y%m%d-%H%M%S).tar.gz" 2>/dev/null
+
+if [ "$mode" = "--packages" ]; then
+	list="$(dirname "$f")/packages-$(basename "$f" | sed 's/^config-//; s/\.tar\.gz$//').txt"
+	if [ -f "$list" ]; then
+		echo "reinstalling missing packages from $list"
+		grep -vE '^(kernel|libc|base-files|kmod-)' "$list" | while read -r p; do
+			[ -n "$p" ] || continue
+			if command -v apk >/dev/null 2>&1; then
+				apk info -e "$p" >/dev/null 2>&1 || echo "$p"
+			else
+				opkg list-installed 2>/dev/null | grep -q "^$p " || echo "$p"
+			fi
+		done > /tmp/router-restore-pkgs.txt
+		if [ -s /tmp/router-restore-pkgs.txt ]; then
+			if command -v apk >/dev/null 2>&1; then
+				apk add $(cat /tmp/router-restore-pkgs.txt) || true
+			else
+				opkg install $(cat /tmp/router-restore-pkgs.txt) || true
+			fi
+		else
+			echo "no missing packages"
+		fi
+	fi
+fi
+
+sysupgrade -r "$f" || { echo "restore failed"; exit 1; }
+echo "config restored. Rebooting in 5 seconds (Ctrl-C to cancel)..."
+sleep 5
+reboot
