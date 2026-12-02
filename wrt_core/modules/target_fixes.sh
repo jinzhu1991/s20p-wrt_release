@@ -161,8 +161,8 @@ apply_custom_feed_patches() {
         if grep -q 'quickstart/http.sock' "$istore_backend"; then
             echo "istore_backend.lua already uses the quickstart unix socket"
         elif grep -q 'nixio.connect("127.0.0.1", ISTOREOS_PORT)' "$istore_backend"; then
-            sed -i 's|local sock = nixio.connect("127.0.0.1", ISTOREOS_PORT)|local sock = nixio.socket("unix", "stream")\n  if sock then sock:connect("/var/run/quickstart/http.sock") end|' "$istore_backend"
-            echo "Patched istore_backend.lua to use quickstart HTTP unix socket"
+            sed -i 's|local sock = nixio.connect("127.0.0.1", ISTOREOS_PORT)|local sock = nixio.socket("unix", "stream")\n  if sock and not sock:connect("/var/run/quickstart/http.sock") then sock:close(); sock = nil end\n  if not sock then sock = nixio.connect("127.0.0.1", ISTOREOS_PORT) end|' "$istore_backend"
+            echo "Patched istore_backend.lua: quickstart unix socket first, TCP 3038 fallback"
         else
             echo "WARNING: istore_backend.lua connect pattern not found - rebase needed" >&2
         fi
