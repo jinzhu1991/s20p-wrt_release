@@ -1,0 +1,6 @@
+#!/bin/sh
+# This firmware updates via sysupgrade/GitHub releases, not iStoreOS OTA;
+# avoid a misleading "update available" badge on the quickstart home page.
+uci -q set quickstart.main.disable_update_check=1
+uci -q commit quickstart
+exit 0

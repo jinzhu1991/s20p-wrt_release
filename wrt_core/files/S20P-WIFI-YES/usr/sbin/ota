@@ -1,0 +1,7 @@
+#!/bin/sh
+# Minimal OTA shim so quickstart enables the firmware-update tile.
+# Real upgrades go through LuCI's sysupgrade page (admin/system/flash).
+case "$1" in
+	--version|-v) echo "ota shim 1.0 (LuCI sysupgrade)";;
+esac
+exit 0
