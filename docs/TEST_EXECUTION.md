@@ -67,7 +67,7 @@
 | E1 SSH | PASS | :22 监听 |
 | E2 Docker | PARTIAL | dockerd running，driver=overlayfs，data-root=/opt/docker；真实 pull 受宿主代理 `10.0.2.2:7890` 停止限制（环境） |
 | E3 OpenClash | PASS（需配置） | 默认关闭；配置放 `/etc/openclash/config/<名称>.yaml` 后 API 200，mihomo Meta 1.19.34、9 代理、1 规则 |
-| **E4 ttyd** | **v1.0.0 FAIL → v1.0.1 PASS** | v1.0.0：二进制不含 `uv_run`，启用即退出。修复后新构建 `47027536495`：`ttyd_uv_run=1`、进程运行、7681 监听、HTTP 200、网页登录执行命令成功（`/tmp/ttyd_ok=TTYD_OK`） |
+| **E4 ttyd** | **v1.0.1 PASS** | `ttyd_uv_run=1`；启用后进程/7681 监听/HTTP 200；网页登录执行命令 → `/tmp/ttyd_ok=TTYD_OK` |
 | E5 SmartDNS | PASS | 启用后监听 53，2 个上游，`nslookup www.baidu.com` 返回 CNAME/AAAA |
 | E6 DDNS | PASS | `get_v4.sh` 返回 10.0.2.15 |
 | E7 frps/ddnsto | PARTIAL | frps running、:7000 监听；ddnsto 需 token，未连真实服务 |
@@ -96,6 +96,7 @@
 | G1 10 分钟 NAT 探测 | PASS | 20/20 `nat=OK`，00:00–10:00 连续 |
 | G2 PID/内存稳定 | PASS | 核心进程数 5–6 稳定，memfree 约 1.73 GB 无下降 |
 | G3/4 致命日志 | PASS | 20 次采样 `fatal=0`；console 无 panic/Oops |
+| G7 24h 长稳 | 进行中 | 每 5 分钟探测，日志 `emu_test_report/stability24h.log`（当前 6/288，全部 nat=OK、fatal=0） |
 | G5/6 负载 | PASS | 内存平稳；无异常负载 |
 
 ## H. 内部实现

@@ -178,3 +178,8 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 
 - 配置保留升级（sysupgrade 不 -n）：marker `UPGRADE-KEEP` + `KEEP-MARKER` 规则 + offload 0/0 + ttyd_uv_run=1 + LuCI 200 全部保留。
 - 断电模拟（kill QEMU 中途，未 sync）：未同步数据丢失（预期），ext4 无 corruption，服务正常启动、fatal=0。
+
+## 12. 24h 长稳（进行中）
+
+- 每 5 分钟 NAT 探测 + 致命日志 + 内存 + SSH 进程，日志 `emu_test_report/stability24h.log`。
+- 当前 6/288 check，全部 nat=OK、fatal=0。
