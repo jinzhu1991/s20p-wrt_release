@@ -120,7 +120,7 @@ GPL-3.0（继承自上游项目）。再发布时请保留版权、作者署名�
 
 ## 下载
 
-正式固件：**GitHub Releases → `v1.0.0`**
+正式固件：**GitHub Releases → `v1.0.1`**（ttyd 修复版；`v1.0.0` 有 ttyd 已知问题）
 
 - `immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin`
 - `SHA256SUMS`（下载后执行 `sha256sum -c SHA256SUMS`）

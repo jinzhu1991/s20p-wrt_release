@@ -65,7 +65,7 @@
 | E1 SSH | PASS | :22 监听 |
 | E2 Docker | PARTIAL | dockerd running，driver=overlayfs，data-root=/opt/docker；真实 pull 受宿主代理 `10.0.2.2:7890` 停止限制（环境） |
 | E3 OpenClash | PASS（需配置） | 默认关闭；配置放 `/etc/openclash/config/<名称>.yaml` 后 API 200，mihomo Meta 1.19.34、9 代理、1 规则 |
-| **E4 ttyd** | **FAIL（真实缺陷）** | 最终固件 ttyd 二进制**不含 `uv_run`**，启动后立即 `lws_context_destroy` 退出（lws 5.1 bug 复现）。根因：`target_fixes.sh` 去 patch `feeds/.../ttyd/src/server.c`，但 OpenWrt 把源码解压到 `build_dir`，补丁从未生效。已改为安装到 `patches/` 并触发新构建 `47027536495` |
+| **E4 ttyd** | **v1.0.0 FAIL → v1.0.1 PASS** | v1.0.0：二进制不含 `uv_run`，启用即退出。修复后新构建 `47027536495`：`ttyd_uv_run=1`、进程运行、7681 监听、HTTP 200、网页登录执行命令成功（`/tmp/ttyd_ok=TTYD_OK`） |
 | E5 SmartDNS | PASS | 启用后监听 53，2 个上游，`nslookup www.baidu.com` 返回 CNAME/AAAA |
 | E6 DDNS | PASS | `get_v4.sh` 返回 10.0.2.15 |
 | E7 frps/ddnsto | PARTIAL | frps running、:7000 监听；ddnsto 需 token，未连真实服务 |
@@ -106,7 +106,7 @@
 | H4 OpenClash API | PASS（干净基线复测） | 配置 `/etc/openclash/config/test.yaml` 后 API `/version /proxies /rules` 均 200；v1.19.34、9 代理、1 规则；secret 由 OpenClash 重写 |
 | H5 Docker 配置源 | PASS | `--config-file=/tmp/dockerd/daemon.json`；`/etc/docker/daemon.json` 不生效；nft ICC/MASQUERADE；docker0 172.17.0.1/16 |
 | H6 备份脚本逻辑 | PASS | sysupgrade -l、必需配置保护、sha256、board/arch、路径穿越拒绝 |
-| H7 iStore/ttyd | **PARTIAL/FAIL** | iStore 先 Unix socket 后 TCP 3038（正确）；干净启动实测 `ttyd_uv_run=0`（见 E4） |
+| H7 iStore/ttyd | **v1.0.1 PASS** | iStore 先 Unix socket 后 TCP 3038；新构建 `ttyd_uv_run=1`（见 E4） |
 | H8 SmartDNS/DNS 链路 | PASS（隔离测试） | smartdns 监听 53、conf 含 bind + 2 server；**同时开启 OpenClash DNS 劫持会冲突**（port 53 → 7874），关闭 OpenClash 后 nslookup 返回 CNAME/AAAA。符合"SmartDNS 默认关闭"的设计 |
 | H9 首启保障 | PASS | offload=0/0 证明 93 脚本已执行；DDNS `pppoe-wan` 优先 |
 
@@ -121,4 +121,4 @@
 ## 待完成
 
 - F/G 执行结果回填。
-- 新构建 `47027536495` 完成后：复测 ttyd（必须含 `uv_run` 且网页登录可执行命令）、重跑 A/B/E4、更新 Release 为 `v1.0.1`（或 `v1.0.0` 替换）。
+- **已完成**：新构建 `47027536495` 复测通过（`uv_run=1`、网页终端执行命令成功），已发布 `v1.0.1` 并设为 Latest；`v1.0.0` 标注已知问题。

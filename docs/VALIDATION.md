@@ -165,3 +165,11 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 - 根因：`target_fixes.sh` 尝试 patch `feeds/packages/utils/ttyd/src/server.c`，但 OpenWrt 把源码解压到 `build_dir`，该文件不存在，补丁被静默跳过。
 - 修订：改为把补丁安装到 `feeds/packages/utils/ttyd/patches/999-ttyd-lws51-uv-run.patch`，由 OpenWrt prepare 阶段应用；已模拟验证补丁可干净应用到 ttyd 1.7.7。
 - 新构建：`47027536495`（进行中）。发布版 `v1.0.0` 的 ttyd 功能不可用，待新构建验证后应发布 `v1.0.1`。
+
+## 10. v1.0.1（ttyd 修复版）验证
+
+- 构建 `47027536495` success，checkout `aa9f8b3`。
+- 干净 s20p eMMC 启动：LuCI 200、`offload=0/0`、`fullcone=1`、`flow add=0`、smartdns 2 上游、mihomo 内核/软链、备份脚本/页面、wanb hook。
+- **ttyd**：`strings /usr/bin/ttyd | grep -c uv_run` = 1；启用后进程运行、7681 监听、HTTP 200；网页登录（root/空密码）执行 `echo TTYD_OK > /tmp/ttyd_ok` 成功。
+- 出网 baidu HTTP_OK；DNS 3 条 CNAME；致命日志 0；快速稳定性 10/10。
+- Release `v1.0.1` 已发布并设为 Latest，含 SHA256SUMS。
