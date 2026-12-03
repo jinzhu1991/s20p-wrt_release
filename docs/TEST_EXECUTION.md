@@ -65,12 +65,12 @@
 | ID | 结果 | 证据 |
 |---|---|---|
 | E1 SSH | PASS | :22 监听 |
-| E2 Docker | PARTIAL | dockerd running，driver=overlayfs，data-root=/opt/docker；真实 pull 受宿主代理 `10.0.2.2:7890` 停止限制（环境） |
+| E2 Docker | PARTIAL | dockerd running，driver=overlayfs，data-root=/opt/docker（UCI）；真实 pull 受宿主代理 `10.0.2.2:7890` 停止限制（环境）；nft ICC/MASQUERADE 链正常 |
 | E3 OpenClash | PASS（需配置） | 默认关闭；配置放 `/etc/openclash/config/<名称>.yaml` 后 API 200，mihomo Meta 1.19.34、9 代理、1 规则 |
 | **E4 ttyd** | **v1.0.1 PASS** | `ttyd_uv_run=1`；启用后进程/7681 监听/HTTP 200；网页登录执行命令 → `/tmp/ttyd_ok=TTYD_OK` |
 | E5 SmartDNS | PASS | 启用后监听 53，2 个上游，`nslookup www.baidu.com` 返回 CNAME/AAAA |
 | E6 DDNS | PASS | `get_v4.sh` 返回 10.0.2.15 |
-| E7 frps/ddnsto | PARTIAL | frps running、:7000 监听；ddnsto 需 token，未连真实服务 |
+| E7 frps/ddnsto | PARTIAL | frps running、:7000 监听；ddnsto 需 token，未连真实服务；cloudflared 需凭据 |
 | E8 aria2 | PASS | 启用 + 建目录后 RPC 1.37.0；真实下载 20 MB MD5 与宿主一致（前一轮验证） |
 | E9 taskplan | PASS | stime+stype=12+customscript 写入 crontab，1 分钟后产出文件 |
 | E10 备份完整性 | PASS | checksum OK、tar 含 network/firewall/backup |
@@ -125,3 +125,12 @@
 
 - F/G 执行结果回填。
 - **已完成**：新构建 `47027536495` 复测通过（`uv_run=1`、网页终端执行命令成功），已发布 `v1.0.1` 并设为 Latest；`v1.0.0` 标注已知问题。
+
+### 补测：深度内部（最终固件）
+
+- Samba4：smbd running、`192.168.1.1:445` LISTEN、share 可配置；无 smbclient（host 代理已停，无法 apk），实际读写未验证 → PARTIAL。
+- UPnP：启用后 miniupnpd running、`:5351`/`:5000` 监听；SOAP 控制 URL 未从 rootDesc.xml 取到（路径可能非标准），映射未实际测试 → PARTIAL。
+- nlbwmon：进程运行；数据库目录空（未触发采集），统计正确性未验证 → PARTIAL。
+- hd-idle：默认 disabled（`enabled=0`），进程未启动；属设计选择 → OK。
+- 吞吐：`wget` 20 MB 来自 host HTTP server 耗时 2 秒（约 10 MB/s over slirp），真实双 WAN 吞吐需真机。
+- 24h 长稳：进行中（当前 6/288 check，全部 nat=OK、fatal=0）。

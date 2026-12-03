@@ -183,3 +183,12 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 
 - 每 5 分钟 NAT 探测 + 致命日志 + 内存 + SSH 进程，日志 `emu_test_report/stability24h.log`。
 - 当前 6/288 check，全部 nat=OK、fatal=0。
+
+### 13. 深度内部补测（2026-12-03）
+
+- Samba4：smbd running、`192.168.1.1:445` LISTEN；无 smbclient，实际读写未验证。
+- UPnP：启用后 miniupnpd running、`:5351`/`:5000` 监听；SOAP 控制 URL 未取到，映射未测。
+- nlbwmon：进程运行，数据库未生成（未触发采集）。
+- hd-idle：默认 disabled，进程未启动。
+- 吞吐：wget 20 MB 耗时 2 秒（约 10 MB/s over slirp）。
+- 24h 长稳进行中（6/288，全部 nat=OK、fatal=0）。
