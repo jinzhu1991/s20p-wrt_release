@@ -85,7 +85,7 @@ cd s20p-wrt_release
 
 ## 编译与测试流程
 
-见 [BUILD_CHECKLIST.md](BUILD_CHECKLIST.md)。当前验证记录见 [docs/VALIDATION.md](docs/VALIDATION.md)。
+见 [BUILD_CHECKLIST.md](BUILD_CHECKLIST.md)。当前验证记录见 [docs/VALIDATION.md](docs/VALIDATION.md)，刷机与回滚见 [docs/FLASH_GUIDE.md](docs/FLASH_GUIDE.md)。
 
 强制流程：
 
