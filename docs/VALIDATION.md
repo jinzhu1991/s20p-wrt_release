@@ -151,3 +151,10 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 - 启用后控制器 API：`/version` `/proxies` `/rules` 均 200；`mihomo Meta v1.19.34`、9 个代理、1 条规则；secret 由 OpenClash 重写为 `Zsfocu4I`，API 调用需用生成后的 secret。
 - 非法 IP：`fw4 check` 报告 `specifies invalid value '999.1.1.1'` 并 `skipped due to invalid options`，规则不生效，ruleset 仍通过；LuCI cbi-dropdown 无头操作被 modal overlay 遮挡，UI 层标 SKIP。
 
+### 补测：aria2 真实任务（最终固件）
+
+- 先创建 `/mnt/sda1/aria2` 并启用 aria2（默认 disabled）。
+- 通过 RPC `aria2.addUri` 从宿主本地 HTTP 服务下载 `index.html`（16 B）与 `big.bin`（20 MB）到 `/mnt/sda1/aria2/`。
+- 完整性：`md5sum` 客户端 `44df3b6af7fe55ed0934042017bc4f0f` 与宿主一致；`aria2.tellStopped` 显示 errorCode=0。
+- 结论：aria2 真实下载链路 PASS；注意默认下载目录不存在会导致启动失败。
+
