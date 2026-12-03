@@ -78,8 +78,9 @@ cd s20p-wrt_release
 ## GitHub Actions 云编译
 
 - **Build WRT**：手动触发，`Device Model` 选择 `S20P-WIFI-YES`，产出 Artifact。
-- **Upstream Watch**：每 6 小时检查上游；若 `main` 分支相关路径变化也会触发构建/发布。
-- 为避免一次 push 触发两次构建，整理性提交可使用 `[skip ci]`，随后手动触发 **Build WRT** 一次。
+- **Release WRT**：手动触发，从构建产物发布 Release（只发布人工验证过的版本）。
+- **Upstream Watch**：每 6 小时检查上游，发现新上游 commit 自动构建+发布（定时/手动触发）。
+- **push 不触发任何构建**：`upstream_watch` 的 `push` 触发器已移除，避免日期 tag 覆盖 SemVer Release；所有 Release 必须人工确认后手动创建。
 
 编译完成后在 Actions 的 Artifacts 下载固件。Release 由 upstream watch / release workflow 管理。
 
