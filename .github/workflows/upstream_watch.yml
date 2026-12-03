@@ -2,25 +2,10 @@ name: Upstream Watch
 run-name: Upstream Watch - ${{ inputs.model || 'scheduled' }}
 
 on:
+  # 定时监控上游变化（每 6 小时）。刻意不监听 push：
+  # Release 由人工确认后手动触发，避免日期 tag 覆盖 SemVer Release。
   schedule:
     - cron: "17 */6 * * *"
-  push:
-    branches:
-      - main
-    paths:
-      - "wrt_core/deconfig/S20P-WIFI-YES.config"
-      - "wrt_core/compilecfg/S20P-WIFI-YES.ini"
-      - "wrt_core/deconfig/compile_base.config"
-      - "wrt_core/deconfig/fragments/**"
-      - "wrt_core/modules/**"
-      - "wrt_core/patches/**"
-      - "wrt_core/packages/**"
-      - "wrt_core/update.sh"
-      - "wrt_core/pre_clone_action.sh"
-      - "wrt_core/ci/detect_upstream_changes.sh"
-      - "build.sh"
-      - ".github/workflows/release_wrt.yml"
-      - ".github/workflows/upstream_watch.yml"
   workflow_dispatch:
     inputs:
       model:
