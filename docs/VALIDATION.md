@@ -158,3 +158,10 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 - 完整性：`md5sum` 客户端 `44df3b6af7fe55ed0934042017bc4f0f` 与宿主一致；`aria2.tellStopped` 显示 errorCode=0。
 - 结论：aria2 真实下载链路 PASS；注意默认下载目录不存在会导致启动失败。
 
+### 重要更正：ttyd 修复未进入固件（2026-12-03）
+
+- 之前的"ttyd PASS"来自 SDK 手工编译并安装的 apk，**不是固件构建产物**。
+- 最终固件 `46892762640` 的 `/usr/bin/ttyd` **不含 `uv_run`**，启用后日志出现 `Listening on port: 7681` 随即 `lws_context_destroy` 退出（lws 5.1 bug 复现）。
+- 根因：`target_fixes.sh` 尝试 patch `feeds/packages/utils/ttyd/src/server.c`，但 OpenWrt 把源码解压到 `build_dir`，该文件不存在，补丁被静默跳过。
+- 修订：改为把补丁安装到 `feeds/packages/utils/ttyd/patches/999-ttyd-lws51-uv-run.patch`，由 OpenWrt prepare 阶段应用；已模拟验证补丁可干净应用到 ttyd 1.7.7。
+- 新构建：`47027536495`（进行中）。发布版 `v1.0.0` 的 ttyd 功能不可用，待新构建验证后应发布 `v1.0.1`。
