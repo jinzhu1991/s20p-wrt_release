@@ -144,3 +144,10 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 - DDNS 默认配置为示例值 `yourhost.example.com` / `dyndns.org`，真实更新需用户填写。
 
 日志：`/tmp/opencode/supplement_tests.log`、`/tmp/opencode/fixup.log`。
+
+### 补测：OpenClash 控制器与非法输入（最终固件）
+
+- OpenClash 默认关闭；配置文件须放 `/etc/openclash/config/<名称>.yaml`（仅放 `/etc/openclash/config.yaml` 不启动）。
+- 启用后控制器 API：`/version` `/proxies` `/rules` 均 200；`mihomo Meta v1.19.34`、9 个代理、1 条规则；secret 由 OpenClash 重写为 `Zsfocu4I`，API 调用需用生成后的 secret。
+- 非法 IP：`fw4 check` 报告 `specifies invalid value '999.1.1.1'` 并 `skipped due to invalid options`，规则不生效，ruleset 仍通过；LuCI cbi-dropdown 无头操作被 modal overlay 遮挡，UI 层标 SKIP。
+
