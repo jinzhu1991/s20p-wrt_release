@@ -124,3 +124,23 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 - mwan3 默认接口 disabled（双 WAN 需用户配置）；手工配置后 hotplug 写表 3 默认路由，wanb 达到 online。
 - 模拟器限制：slirp 不支持公网 ICMP，wan 跟踪离线；`1.1.1.1` wget 重定向失败为 BusyBox 行为；宿主 guard 屏蔽 google。
 
+## 补充测试（2026-12-03，最终固件模拟器）
+
+| 用例 | 结果 | 证据 |
+|---|---|---|
+| 系统设置（主机名/时区/NTP） | PASS | `hostname=S20P-TEST`、`timezone=Asia/Shanghai`、`ntp=ntp.aliyun.com` |
+| 静态 DHCP 租约 + 100 客户端 | PASS | 101 个 host section，dnsmasq running、:67 LISTEN；压力数据已清理 |
+| UPnP | PASS（需启用） | 默认 `enabled=0`；启用后 miniupnpd running、:5351 LISTEN |
+| Samba4 | PASS | share 写入，smbd 3 进程，:445 LISTEN（smbclient 未装，未做读写） |
+| aria2 RPC | PASS（需启用） | 默认 `enabled=0`；需先创建 `/mnt/sda1/aria2`，启用后 RPC 返回 aria2 1.37.0 |
+| taskplan 定时执行 | PASS | `stime`+`stype=12`+customscript 写入 crontab，1 分钟后 `/tmp/taskplan-ok` 有内容 |
+| frps | PASS | 进程存在，:::7000 LISTEN |
+| DDNS 取址 | PASS | `get_v4.sh` 返回 `10.0.2.15`；v6 空（slirp 无 IPv6，预期） |
+
+新增发现：
+
+- UPnP、aria2、taskplan 默认均为 disabled（设计选择，非缺陷）。
+- aria2 默认下载目录 `/mnt/sda1/aria2` 若不存在会启动失败（日志 `Please create download dir first.`），需在真机预建或改 UCI。
+- DDNS 默认配置为示例值 `yourhost.example.com` / `dyndns.org`，真实更新需用户填写。
+
+日志：`/tmp/opencode/supplement_tests.log`、`/tmp/opencode/fixup.log`。
