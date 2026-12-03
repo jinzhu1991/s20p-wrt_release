@@ -173,3 +173,8 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 - **ttyd**：`strings /usr/bin/ttyd | grep -c uv_run` = 1；启用后进程运行、7681 监听、HTTP 200；网页登录（root/空密码）执行 `echo TTYD_OK > /tmp/ttyd_ok` 成功。
 - 出网 baidu HTTP_OK；DNS 3 条 CNAME；致命日志 0；快速稳定性 10/10。
 - Release `v1.0.1` 已发布并设为 Latest，含 SHA256SUMS。
+
+## 11. D7/D8 验证（2026-12-03）
+
+- 配置保留升级（sysupgrade 不 -n）：marker `UPGRADE-KEEP` + `KEEP-MARKER` 规则 + offload 0/0 + ttyd_uv_run=1 + LuCI 200 全部保留。
+- 断电模拟（kill QEMU 中途，未 sync）：未同步数据丢失（预期），ext4 无 corruption，服务正常启动、fatal=0。

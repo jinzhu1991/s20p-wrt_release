@@ -57,6 +57,8 @@
 | D4 mwan3 restart | PASS | 重启后接口状态可追踪（默认 disabled 属配置） |
 | D5 备份文件 | PASS | 启用 backup 后生成 `config-S20P-TEST-...tar.gz`（36 KB），`.sha256` 校验 OK，meta 含 host/date/version/target/arch/board |
 | D6 uci-default 不重复 | PASS | 重启后仍为已执行状态 |
+| D7 配置保留升级（sysupgrade 不 -n） | PASS | 升级后 `hostname=UPGRADE-KEEP`、`KEEP-MARKER` 规则、offload=0/0、ttyd_uv_run=1、LuCI 200 全部保留 |
+| D8 断电模拟（kill QEMU 中途） | PASS（FS 一致） | kill 前未 sync 的 `/root/powerloss_test.txt` 与 `uci commit` 丢失（预期），但 FS 无 corruption、LuCI 200、fatal=0 |
 
 ## E. 服务深度
 
@@ -72,7 +74,7 @@
 | E8 aria2 | PASS | 启用 + 建目录后 RPC 1.37.0；真实下载 20 MB MD5 与宿主一致（前一轮验证） |
 | E9 taskplan | PASS | stime+stype=12+customscript 写入 crontab，1 分钟后产出文件 |
 | E10 备份完整性 | PASS | checksum OK、tar 含 network/firewall/backup |
-| E11 恢复安全 | PASS（前轮） | 无 CSRF POST 403、跨板拒绝、同板恢复成功（将在新构建复测） |
+| E11 恢复安全 | PASS | v1.0.1 上：CSRF-less POST 403、跨板 metadata 拒绝、同板恢复 + 软件包恢复成功 |
 | E12 默认服务 | PASS | 核心 network/firewall/dnsmasq/odhcpd/mwan3/dockerd 正常；可选服务默认关闭（设计） |
 
 ## F. 故障/并发
