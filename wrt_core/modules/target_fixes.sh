@@ -175,16 +175,24 @@ apply_custom_feed_patches() {
     # ttyd 1.7.7 + libwebsockets 5.1: lws_service() no longer blocks on the
     # libuv loop, so ttyd exits immediately after "Listening on port".
     # Run the loop directly instead (openwrt/packages#31418).
+    #
+    # NOTE: OpenWrt extracts package sources into build_dir, not into the feed
+    # directory, so patching "$ttyd_dir/src/server.c" never worked. Install the
+    # patch into the package's patches/ directory instead; OpenWrt applies it
+    # during the ttyd prepare step.
     local ttyd_dir="$BUILD_DIR/feeds/packages/utils/ttyd"
-    if [ -f "$ttyd_dir/src/server.c" ] && [ -f "$BASE_PATH/patches/ttyd-lws51-uv-run.patch" ]; then
-        if grep -q "uv_run(server->loop, UV_RUN_DEFAULT)" "$ttyd_dir/src/server.c"; then
-            echo "ttyd libwebsockets 5.1 patch already applied"
-        elif (cd "$ttyd_dir" && patch -p1 -N -r - -s < "$BASE_PATH/patches/ttyd-lws51-uv-run.patch"); then
-            echo "Applied ttyd libwebsockets 5.1 runtime patch"
+    local ttyd_patch_src="$BASE_PATH/patches/ttyd-lws51-uv-run.patch"
+    local ttyd_patch_dst="$ttyd_dir/patches/999-ttyd-lws51-uv-run.patch"
+    if [ -d "$ttyd_dir" ] && [ -f "$ttyd_patch_src" ]; then
+        mkdir -p "$ttyd_dir/patches"
+        if [ -f "$ttyd_patch_dst" ] && cmp -s "$ttyd_patch_src" "$ttyd_patch_dst"; then
+            echo "ttyd libwebsockets 5.1 patch already installed"
+        else
+            install -m 644 "$ttyd_patch_src" "$ttyd_patch_dst"
+            echo "Installed ttyd libwebsockets 5.1 patch into package patches/"
             rm -rf "$BUILD_DIR"/build_dir/target-*/ttyd-* 2>/dev/null
             rm -f "$BUILD_DIR"/bin/packages/*/packages/ttyd-*.apk 2>/dev/null
-        else
-            echo "WARNING: ttyd-lws51-uv-run.patch failed to apply cleanly - rebase needed" >&2
+            rm -f "$BUILD_DIR"/bin/packages/*/packages/ttyd-*.ipk 2>/dev/null
         fi
     fi
 
