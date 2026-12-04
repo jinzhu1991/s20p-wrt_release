@@ -88,3 +88,5 @@ USB 控制器   usb@11200000（xhci-mtk）
   - `etc/uci-defaults/89-mwan3-pre-enable`：开机启用该 pre 服务。
   - `target_fixes.sh`：给 mwan3 init 追加幂等 `restart()`（stop → 重载 skeleton → start）。
 - **验收**：重启后 `mwan3 status` 双 online、表 1/3 有默认路由、OpenClash 7890 正常。
+- **真机 A 已应用并验证（2026-12-04）**：安装 mwan3-pre、追加 restart 补丁、启用 mwan3；重启后 `wan/wanb online`、`table1/3 default=1`、`nft=141`、`balanced wan 50%/wanb 50%`、OpenClash 7890、baidu 200、DNS 正常。
+- **新风险 B-005**：OpenClash 的 `ip rule 900 to 100.64.0.0/10 lookup 52` 与 Tailscale（也用 100.64/10）冲突；table 52 被重建为空/异常时，回给 Tailscale 对端的包会被丢，表现为 `tailscale ping` 通但 TCP 22/80 超时。正常重启本次未复现，但需在 OpenClash 重启后校验 table 52。
