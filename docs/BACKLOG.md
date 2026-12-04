@@ -74,3 +74,17 @@ USB 控制器   usb@11200000（xhci-mtk）
 - 缺 `/usr/bin/ts-route-fix`、`/etc/hotplug.d/iface/99-iptv`、`/etc/hotplug.d/iface/99-ts-route`。
 - 当前由 `iptvguard.sh`（每 2 分钟）兜底 IPTV；Tailscale 正常，暂不影响。
 - 下次构建可考虑把这些逻辑并入 iptvguard 或重新实现。
+
+---
+
+## B-004 mwan3 双拨启动可靠性（v1.0.1 已修，下次构建生效）
+
+- **登记日期**：2026-12-04
+- **背景**：v1.0.1 上启用 mwan3 3.6.12 时报 `unknown and tracking is down (31)`，表 1/3 为空；`mwan3rtmon` 日志 `cannot open nft batch file`，服务停在 inactive。
+- **根因**：mwan3 的 `restart`（stop+start）存在竞态，`mwan3rtmon` 在 `table inet mwan3`/`mwan3_custom_v4` 尚未建立时启动并退出，导致整个服务 inactive。mwan3 代码与旧 APK 完全一致，内核加路由/nft skeleton 本身都正常。
+- **已验证**：手动 `nft -f /lib/mwan3/mwan3-skeleton.nft` 后 `mwan3 start` → wan/wanb 双 online、表 1/3 有默认路由、141 条 nft 链；随后启动 OpenClash，7890 正常、两套 ip rule 并存，**可共存**。
+- **修复（已进仓库）**：
+  - `wrt_core/files/S20P-WIFI-YES/etc/init.d/mwan3-pre`（START=98）：mwan3 启动前预加载 nft skeleton。
+  - `etc/uci-defaults/89-mwan3-pre-enable`：开机启用该 pre 服务。
+  - `target_fixes.sh`：给 mwan3 init 追加幂等 `restart()`（stop → 重载 skeleton → start）。
+- **验收**：重启后 `mwan3 status` 双 online、表 1/3 有默认路由、OpenClash 7890 正常。

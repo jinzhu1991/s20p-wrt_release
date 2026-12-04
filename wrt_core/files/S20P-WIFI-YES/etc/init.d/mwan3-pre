@@ -1,0 +1,25 @@
+#!/bin/sh /etc/rc.common
+# S20P: load the mwan3 nftables skeleton before the mwan3 service starts.
+#
+# mwan3 3.6.12 starts mwan3rtmon which flushes set inet mwan3 mwan3_custom_v4
+# at startup. If the skeleton was not loaded yet (e.g. after a restart of a
+# disabled service), mwan3rtmon exits with "cannot open nft batch file" and
+# the whole service ends up inactive. Pre-loading the (idempotent) skeleton
+# at S98 makes the S99 mwan3 start reliable.
+START=98
+STOP=01
+
+start() {
+	local en=0
+	[ "$(uci -q get mwan3.wan.enabled)" = "1" ] && en=1
+	[ "$(uci -q get mwan3.wanb.enabled)" = "1" ] && en=1
+	[ "$en" -eq 1 ] || return 0
+	/etc/init.d/mwan3 running >/dev/null 2>&1 && return 0
+	[ -f /lib/mwan3/mwan3-skeleton.nft ] || return 0
+	nft -f /lib/mwan3/mwan3-skeleton.nft 2>/dev/null
+	return 0
+}
+
+stop() {
+	return 0
+}

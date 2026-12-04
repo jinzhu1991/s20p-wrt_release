@@ -1,0 +1,4 @@
+#!/bin/sh
+# S20P: enable the mwan3 skeleton pre-loader added for reliable mwan3 startup.
+[ -x /etc/init.d/mwan3-pre ] && /etc/init.d/mwan3-pre enable >/dev/null 2>&1
+exit 0

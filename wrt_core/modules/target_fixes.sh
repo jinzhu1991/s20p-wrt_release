@@ -196,6 +196,27 @@ apply_custom_feed_patches() {
         fi
     fi
 
+    # S20P: mwan3 3.6.12's `restart` (stop+start) can race: mwan3rtmon starts
+    # before table/set inet mwan3 exists and exits with "cannot open nft batch
+    # file", leaving the service inactive. Override restart() to reload the
+    # idempotent skeleton between stop and start. (A companion S98
+    # /etc/init.d/mwan3-pre preloads the skeleton at boot.)
+    local mwan3_init="$BUILD_DIR/feeds/packages/net/mwan3/files/etc/init.d/mwan3"
+    if [ -f "$mwan3_init" ] && ! grep -q 'S20P: idempotent restart' "$mwan3_init"; then
+        cat >> "$mwan3_init" <<'EOF'
+
+# S20P: idempotent restart — reload the nft skeleton after stop so
+# mwan3rtmon always finds table/set inet mwan3 before it runs.
+restart() {
+	stop
+	sleep 1
+	[ -f /lib/mwan3/mwan3-skeleton.nft ] && nft -f /lib/mwan3/mwan3-skeleton.nft 2>/dev/null
+	start
+}
+EOF
+        echo "Applied mwan3 idempotent restart patch"
+    fi
+
     # appfilter bundles the LuCI ACL json that luci-app-oaf also ships;
     # apk rejects the duplicate file. The LuCI app is the proper owner.
     local oaf_mk="$BUILD_DIR/feeds/custom_feed/open-app-filter/Makefile"
