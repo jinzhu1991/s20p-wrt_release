@@ -134,19 +134,22 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 - `myddns_ipv4`（3322.org）和 `myddns_dynv6_v4` / `myddns_ipv6`（dynv6.com）每 10 分钟报 `Updating IP at DDNS provider failed`。
 - 本机 `/etc/ddns/get_v4.sh` 返回 `1.83.96.42`，`get_v6.sh` 返回 `240e:...`，IP 获取正常；问题在 provider 凭据/更新 URL/域名状态。
-- 下一版：核对 3322/dynv6 账号、token、域名记录；合并重复的 dynv6 v4 条目；或改用单一 DDNS 服务。
+- 2026-12-04 17:xx 复核：`/var/log/ddns` 显示更新其实成功（3322 返回 `good 1.83.96.42`，dynv6 返回 `addresses updated`）；warning 来自双 WAN/重拨后本地 DNS 仍返回旧 IP。当前 `nslookup` 公私网都已回到 `1.83.96.42`。
+- 下一版：可延长 check/force interval 或固定 DDNS 使用的 WAN，减少无意义 warning；provider 本身不需要改。
 
 ## B-008 igmpproxy 崩溃循环
 
 - 配置 upstream 是 `network wan`、`altnet 192.168.1.0/24`，但 IPTV 源在 `pppoe-iptv`（10.114.170.80）。
 - 日志 `No interfaces found for source 10.114.170.80`，procd `crash loop 6 crashes`。
-- 下一版：upstream 改 `iptv`/`pppoe-iptv`，altnet 改 `10.114.0.0/16`（按实际）；或确认 udpxy 足够后禁用 igmpproxy。
+- 2026-12-04 17:xx 真机已修：upstream `iptv`、zone `iptv`、altnet `10.114.0.0/16`；igmpproxy running，配置为 `phyint pppoe-iptv upstream`，udpxy 200。
+- 下一版：用 `etc/uci-defaults/92-igmpproxy-upstream` 固化。
 
 ## B-009 taskplan 初始化脚本 status 缺失
 
 - `/etc/init.d/taskplan` 有 `start()`/`boot()`，没有 `status()`；`/etc/init.d/taskplan status` 输出 `Syntax: ...`。
 - `taskplan.@global[0].enabled='0'`，当前任务未启用。
-- 下一版：补 `status()`/`service_triggers`，或移除该包/改为纯 cron。
+- 2026-12-04 17:xx 真机已补 `status()`，但 `rc.common` 对非 procd 脚本仍打印 usage；taskplan global 仍 disabled，功能未启用。
+- 下一版：修 init 或移除该包/改为纯 cron。
 
 ## B-010 smartdns / hd-idle 未启用
 
@@ -174,4 +177,5 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 - 真机已启用 `mwan3.default_rule_v4.enabled=1`、`sticky=0`、`balanced`；出站 50/50 验证通过，Tailscale 未 pin（B 方案）。
 - 固件默认仍是 disabled；下一版决定是否用 uci-defaults 固化，并评估 Tailscale 未 pin 的闪断风险。
+
 

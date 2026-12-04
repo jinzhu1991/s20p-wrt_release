@@ -1,0 +1,11 @@
+#!/bin/sh
+# S20P: IPTV multicast upstream is the iptv PPPoE (pppoe-iptv), not wan.
+# The stock config points at 'wan' and altnet 192.168.1.0/24, which makes
+# igmpproxy crash-loop on the 10.114.x.x IPTV source.
+[ -f /etc/config/igmpproxy ] || exit 0
+uci set igmpproxy.@phyint[0].network='iptv'
+uci set igmpproxy.@phyint[0].zone='iptv'
+uci -q delete igmpproxy.@phyint[0].altnet
+uci add_list igmpproxy.@phyint[0].altnet='10.114.0.0/16'
+uci commit igmpproxy
+exit 0
