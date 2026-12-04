@@ -89,4 +89,24 @@ USB 控制器   usb@11200000（xhci-mtk）
   - `target_fixes.sh`：给 mwan3 init 追加幂等 `restart()`（stop → 重载 skeleton → start）。
 - **验收**：重启后 `mwan3 status` 双 online、表 1/3 有默认路由、OpenClash 7890 正常。
 - **真机 A 已应用并验证（2026-12-04）**：安装 mwan3-pre、追加 restart 补丁、启用 mwan3；重启后 `wan/wanb online`、`table1/3 default=1`、`nft=141`、`balanced wan 50%/wanb 50%`、OpenClash 7890、baidu 200、DNS 正常。
-- **新风险 B-005**：OpenClash 的 `ip rule 900 to 100.64.0.0/10 lookup 52` 与 Tailscale（也用 100.64/10）冲突；table 52 被重建为空/异常时，回给 Tailscale 对端的包会被丢，表现为 `tailscale ping` 通但 TCP 22/80 超时。正常重启本次未复现，但需在 OpenClash 重启后校验 table 52。
+- **关联风险**：见 B-005。
+
+---
+
+## B-005 Tailscale table 52 被清空导致 TCP 断连（真机已加守护，下次构建内置）
+
+- **登记日期**：2026-12-04
+- **现象**：`tailscale status` 显示节点 active、`tailscale ping` 有 pong，但宿主机 `ssh 100.99.99.1`、TCP 22/80 全部超时；路由器侧 `ip route show table 52` 为空，而 `tailscale0` 仍有 `100.99.99.1/32`。
+- **根因**：
+  - Tailscale 在 Linux 上把 `100.64.0.0/10`（以及 accept-routes 的子网）放在 **table 52**，主表没有该网段路由；`ip rule 900 to 100.64.0.0/10 lookup 52` 由 tailscaled 自己添加，不是 OpenClash。
+  - `/etc/init.d/tailscale` 的 `start_service()` 无条件执行 `/usr/sbin/tailscaled --cleanup`。在守护进程已运行时调用 `start`（脚本/服务重载、手工操作）会清掉 tailscale0 地址、table 52 路由和 nft 规则；procd 又不会启动第二个实例，于是 **status/ping 仍正常（用户态 + disco 直连），但回给对端的 TCP 包无路由**。
+  - 本次在 `tailscale set --accept-dns=false` 后首次出现，随后 OpenClash/mwan3 的规则重建期间再次复现。
+- **为什么不是 OpenClash 冲突**：OpenClash 用的是 `fwmark 0x162 -> table 354`，并把 `100.64.0.0/10` 放进 `PROXY_THROW_NETS` / localnetwork 列表（不代理）；两套规则可以并存。真正的问题是 table 52 在运行期被清空。
+- **处理（真机已做，仓库已带）**：
+  - 修 `start_service()`：仅当 `pidof tailscaled` 不存在时才执行 `--cleanup`，**保留** `procd_open_instance`，避免 `start` 把实例删掉。
+  - 新增 `/usr/sbin/tailscale-route-guard` + `/etc/init.d/tailscale-route-guard`（每 30s 检查，缺失则补 `100.64.0.0/10 dev tailscale0 table 52` 和 rule 900）。
+  - 新增 `/etc/hotplug.d/iface/90-tailscale-route-guard`（tailscale0 ifup 时立即修一次）。
+  - `etc/uci-defaults/89-tailscale-route-guard-enable` 开机启用守护。
+- **验收**：`ip route get 100.99.99.2` 走 `dev tailscale0 table 52`；netns 测试中删除 rule+route 后 `--once` 能恢复；`tailscale status` 正常、SSH 可达。
+- **注意**：守护只补 `100.64.0.0/10`。accept-routes 的子网路由（如 10.0.1.0/24、192.168.5.0/24）若一并丢失，需要 `tailscale restart` 才能完整恢复。
+- **事故记录**：第一版补丁在 `start_service()` 里直接 `return 0`，procd 收到空实例列表后停掉了 tailscaled，导致真机 Tailscale 离线。已改为“只跳过 cleanup、保留实例声明”；真机恢复用 reboot 或替换 init 后 `restart`。

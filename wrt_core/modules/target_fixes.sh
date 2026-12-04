@@ -217,6 +217,32 @@ EOF
         echo "Applied mwan3 idempotent restart patch"
     fi
 
+    # S20P: tailscale's start_service() runs `tailscaled --cleanup`
+    # unconditionally. Calling `start` while the daemon is already running
+    # tears down tailscale0 addresses and table 52 routes, while procd does not
+    # spawn a second instance: the node keeps answering `tailscale status` and
+    # `tailscale ping` (userspace + disco) but TCP replies to peers have no
+    # route and time out. Skip the cleanup while the daemon is alive; keep the
+    # procd instance declaration below so `start` on a live service stays a
+    # no-op instead of dropping the instance.
+    local ts_init="$BUILD_DIR/feeds/packages/net/tailscale/files/tailscale.init"
+    if [ -f "$ts_init" ] && ! grep -q 'S20P: skip cleanup while running' "$ts_init"; then
+        awk '
+          /^[[:space:]]*\/usr\/sbin\/tailscaled --cleanup[[:space:]]*$/ && !done {
+            match($0, /^[[:space:]]*/)
+            ind = substr($0, 1, RLENGTH)
+            print ind "# S20P: skip cleanup while running (see BACKLOG B-005)"
+            print ind "if ! pidof tailscaled >/dev/null 2>&1; then"
+            print ind "  /usr/sbin/tailscaled --cleanup"
+            print ind "fi"
+            done = 1
+            next
+          }
+          { print }
+        ' "$ts_init" > "$ts_init.new" && mv "$ts_init.new" "$ts_init"
+        echo "Applied tailscale cleanup-while-running patch"
+    fi
+
     # appfilter bundles the LuCI ACL json that luci-app-oaf also ships;
     # apk rejects the duplicate file. The LuCI app is the proper owner.
     local oaf_mk="$BUILD_DIR/feeds/custom_feed/open-app-filter/Makefile"

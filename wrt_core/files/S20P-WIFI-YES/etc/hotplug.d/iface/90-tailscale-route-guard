@@ -1,0 +1,8 @@
+#!/bin/sh
+# S20P: repair Tailscale table 52 immediately when tailscale0 comes up.
+[ "$ACTION" = "ifup" ] || exit 0
+case "$INTERFACE:$DEVICE" in
+	*tailscale*) ;;
+	*) exit 0 ;;
+esac
+[ -x /usr/sbin/tailscale-route-guard ] && /usr/sbin/tailscale-route-guard --once
