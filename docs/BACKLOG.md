@@ -128,3 +128,50 @@ USB 控制器   usb@11200000（xhci-mtk）
   - 仓库 `91-ttyd-enable` 也会写入该选项（仍保持 ttyd 默认 disabled 的安全策略）。
 - **验收**：`http://192.168.100.1:7681` 出现 `ImmortalWrt login:`，可登录执行命令；浏览器需强制刷新一次以丢弃旧页面。
 
+---
+
+## B-007 DDNS 更新持续失败（2026-12-04 巡检）
+
+- `myddns_ipv4`（3322.org）和 `myddns_dynv6_v4` / `myddns_ipv6`（dynv6.com）每 10 分钟报 `Updating IP at DDNS provider failed`。
+- 本机 `/etc/ddns/get_v4.sh` 返回 `1.83.96.42`，`get_v6.sh` 返回 `240e:...`，IP 获取正常；问题在 provider 凭据/更新 URL/域名状态。
+- 下一版：核对 3322/dynv6 账号、token、域名记录；合并重复的 dynv6 v4 条目；或改用单一 DDNS 服务。
+
+## B-008 igmpproxy 崩溃循环
+
+- 配置 upstream 是 `network wan`、`altnet 192.168.1.0/24`，但 IPTV 源在 `pppoe-iptv`（10.114.170.80）。
+- 日志 `No interfaces found for source 10.114.170.80`，procd `crash loop 6 crashes`。
+- 下一版：upstream 改 `iptv`/`pppoe-iptv`，altnet 改 `10.114.0.0/16`（按实际）；或确认 udpxy 足够后禁用 igmpproxy。
+
+## B-009 taskplan 初始化脚本 status 缺失
+
+- `/etc/init.d/taskplan` 有 `start()`/`boot()`，没有 `status()`；`/etc/init.d/taskplan status` 输出 `Syntax: ...`。
+- `taskplan.@global[0].enabled='0'`，当前任务未启用。
+- 下一版：补 `status()`/`service_triggers`，或移除该包/改为纯 cron。
+
+## B-010 smartdns / hd-idle 未启用
+
+- `smartdns.@smartdns[0].enabled='0'`，`hd-idle.@hd-idle[0].enabled='0'`；两者都是 `active with no instances`。
+- 当前 DNS 走 dnsmasq + OpenClash（7874）；`sda` 是 SD 读卡器，不建议对它做 hd-idle 休眠。
+- 下一版：决定启用/配置还是从镜像移除，避免“装了但没跑”。
+
+## B-011 挂载路径与文档不一致
+
+- fstab 把 UUID `d790d11f...` 挂到 `/mnt/sd`，`/mnt/usb` 只是空目录；Aria2 用 `/opt/share/Aria2`，Samba 共享 `/opt/share`，均未引用 `/mnt/usb`。
+- 当前功能正常，但旧文档/脚本仍写 `/mnt/usb`，易误判。
+- 下一版：统一为 `/mnt/sd` 或把 fstab target 改回 `/mnt/usb`，并同步 Aria2/Samba/文档。
+
+## B-012 每日自动重启 03:12 / cron 审计
+
+- `autoreboot` 每天 03:12 执行 `reboot`；cron 还有 netguard/iptvguard/iptvcheck/epg_update/channel_sync/drop_caches/OpenClash geo。
+- 下一版：确认每日重启是否必要；如保留，写入文档；如不必要，关闭 autoreboot。
+
+## B-013 Tailscale accept_routes / MagicDNS 复核
+
+- `tailscale.settings.accept_routes='1'`、`RouteAll: true`、`dns_mode='magicdns'`；当前 table 52 只有 `100.64.0.0/10`，未发现冲突。
+- 下一版：确认是否需要接受 peer 子网路由；若不需要，设 `accept_routes=0`，避免与 LAN/mwan3 路由冲突。
+
+## B-014 mwan3 负载均衡默认规则未固化
+
+- 真机已启用 `mwan3.default_rule_v4.enabled=1`、`sticky=0`、`balanced`；出站 50/50 验证通过，Tailscale 未 pin（B 方案）。
+- 固件默认仍是 disabled；下一版决定是否用 uci-defaults 固化，并评估 Tailscale 未 pin 的闪断风险。
+
