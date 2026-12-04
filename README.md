@@ -128,3 +128,7 @@ GPL-3.0（继承自上游项目）。再发布时请保留版权、作者署名�
 - 刷机与回滚：见 [docs/FLASH_GUIDE.md](docs/FLASH_GUIDE.md)
 
 版本规范：SemVer（`v1.0.0`）；构建 run/commit/时间记录在 Release 正文，不写入 tag。
+
+## 后续计划
+
+未进入固件的需求与构建待办见 [docs/BACKLOG.md](docs/BACKLOG.md)。
