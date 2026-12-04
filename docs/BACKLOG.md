@@ -178,4 +178,19 @@ USB 控制器   usb@11200000（xhci-mtk）
 - 真机已启用 `mwan3.default_rule_v4.enabled=1`、`sticky=0`、`balanced`；出站 50/50 验证通过，Tailscale 未 pin（B 方案）。
 - 固件默认仍是 disabled；下一版决定是否用 uci-defaults 固化，并评估 Tailscale 未 pin 的闪断风险。
 
+---
+
+## B-015 nlbwmon 客户端流量不显示（真机已修）
+
+- **原因**：`commit_interval` 是 `24h`；数据库文件名为 `20261201.db.gz`，LuCI 的 `nlbw` 工具只认 `YYYY-MM-DD`，`nlbwmon-action periods` 返回空，页面显示“获取不到客户端流量”。
+- **真机修复**：`commit_interval=1m`；`database_interval=2026-12-01/30`；旧库重命名为 `2026-12-01.db.gz`；重启 nlbwmon。
+- **验证**：`nlbwmon-action periods` 返回周期，`download` 已返回 `192.168.100.192` / `192.168.100.193` 的 HTTPS/HTTP 流量。
+- **下一版**：用 uci-defaults 固化 commit/period，或升级 `luci-app-nlbwmon` 兼容无横线日期。
+
+## B-016 备份/恢复验证（2026-12-04）
+
+- 新备份：`/opt/share/s20p-backup/sysupgrade-final-20261204-175242.tar.gz`（25.5MB，SHA256 `32971ab8...`），宿主机副本 `/home/rd203/s20p-backups/`。
+- 沙箱恢复：解包 148 个文件，`uci -c` 解析 0 错误；包含 `/etc/config`、`/etc/ddns`、`/etc/iptv-channels.txt`、`/etc/hotplug.d/iface`。
+- `s20p-backup` 的 `factory.bin` / `gpt-backup.bin` / `etc-config.tar.gz` 校验 OK；`factory`/`gpt` 属于刷机级恢复，未做破坏性测试。
+- 不含 `/usr/bin/iptv-xtream.py`、`ts-route-fix`（系统上已缺失）；OpenClash 配置另有 `openclash.tar.gz`。
 
