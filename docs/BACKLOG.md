@@ -110,3 +110,5 @@ USB 控制器   usb@11200000（xhci-mtk）
 - **验收**：`ip route get 100.99.99.2` 走 `dev tailscale0 table 52`；netns 测试中删除 rule+route 后 `--once` 能恢复；`tailscale status` 正常、SSH 可达。
 - **注意**：守护只补 `100.64.0.0/10`。accept-routes 的子网路由（如 10.0.1.0/24、192.168.5.0/24）若一并丢失，需要 `tailscale restart` 才能完整恢复。
 - **事故记录**：第一版补丁在 `start_service()` 里直接 `return 0`，procd 收到空实例列表后停掉了 tailscaled，导致真机 Tailscale 离线。已改为“只跳过 cleanup、保留实例声明”；真机恢复用 reboot 或替换 init 后 `restart`。
+- **真机恢复与验证（2026-12-04 13:45）**：替换 init 后首次 `start` 由 procd 干净重启一次（PID 1786→5011），随后再次 `start` PID 保持 5011，确认幂等；`ip route get 100.99.99.2` 走 table 52、`tailscale ping` pong、SSH 正常；mwan3 wan/wanb 双 online、表 1/3 有默认路由、OpenClash 7890、baidu 200、DNS 4。
+- **附带修复**：真机上 `ttyd.@ttyd[0].enable` 为 0，已置 1 并重启，7681 监听 `192.168.100.1`（仓库默认仍为 disabled，见 `91-ttyd-enable`）。
