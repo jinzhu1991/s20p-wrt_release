@@ -112,3 +112,19 @@ USB 控制器   usb@11200000（xhci-mtk）
 - **事故记录**：第一版补丁在 `start_service()` 里直接 `return 0`，procd 收到空实例列表后停掉了 tailscaled，导致真机 Tailscale 离线。已改为“只跳过 cleanup、保留实例声明”；真机恢复用 reboot 或替换 init 后 `restart`。
 - **真机恢复与验证（2026-12-04 13:45）**：替换 init 后首次 `start` 由 procd 干净重启一次（PID 1786→5011），随后再次 `start` PID 保持 5011，确认幂等；`ip route get 100.99.99.2` 走 table 52、`tailscale ping` pong、SSH 正常；mwan3 wan/wanb 双 online、表 1/3 有默认路由、OpenClash 7890、baidu 200、DNS 4。
 - **附带修复**：真机上 `ttyd.@ttyd[0].enable` 为 0，已置 1 并重启，7681 监听 `192.168.100.1`（仓库默认仍为 disabled，见 `91-ttyd-enable`）。
+
+---
+
+## B-006 ttyd 网页终端空白（WebGL 渲染器失败）
+
+- **登记日期**：2026-12-04
+- **现象**：LuCI 的“终端”页面或 `http://192.168.100.1:7681` 空白，但 ttyd 进程在、7681 在监听、WebSocket 握手 101，服务端日志/抓包已发送 `0ImmortalWrt login: `。
+- **根因**：ttyd 1.7.7 前端默认 `rendererType: "webgl"`。WebGL 不可用、被浏览器禁用或驱动异常时，xterm 的 WebGL renderer 不创建 `.xterm-rows`，画面空白；PTY 数据其实已到达客户端。
+- **定位方法**：Chrome CDP 对比 `?rendererType=webgl|canvas|dom`：
+  - webgl/canvas：`.xterm-rows` 不存在，空白
+  - dom：`.xterm-rows` 出现 `ImmortalWrt login:`，截图正常
+- **修复（真机已做）**：
+  - `uci add_list ttyd.@ttyd[0].client_option='rendererType=dom'` + `uci commit ttyd` + `/etc/init.d/ttyd restart`
+  - 仓库 `91-ttyd-enable` 也会写入该选项（仍保持 ttyd 默认 disabled 的安全策略）。
+- **验收**：`http://192.168.100.1:7681` 出现 `ImmortalWrt login:`，可登录执行命令；浏览器需强制刷新一次以丢弃旧页面。
+

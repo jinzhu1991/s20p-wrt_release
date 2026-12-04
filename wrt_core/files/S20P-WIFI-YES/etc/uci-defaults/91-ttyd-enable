@@ -3,5 +3,10 @@
 # users should set a root password before enabling the web terminal.
 [ -f /etc/config/ttyd ] || exit 0
 uci -q get ttyd.@ttyd[0].enable >/dev/null 2>&1 || uci set ttyd.@ttyd[0].enable=0
+# ttyd's bundled client defaults to the WebGL renderer. On GPUs/browsers where
+# WebGL is unavailable it renders a blank terminal even though the PTY output
+# is received. Force the DOM renderer so the terminal works everywhere.
+uci -q get ttyd.@ttyd[0].client_option | grep -q 'rendererType=dom' || \
+	uci add_list ttyd.@ttyd[0].client_option='rendererType=dom'
 uci commit ttyd
 exit 0
