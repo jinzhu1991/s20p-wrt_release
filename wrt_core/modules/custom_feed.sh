@@ -567,7 +567,7 @@ install_custom_feed() {
         oaf open-app-filter luci-app-oaf easytier luci-app-easytier \
         cups luci-app-cupsd \
         tailscale luci-app-tailscale ddnsto luci-app-ddnsto nps frp \
-        luci-app-syncdial luci-app-taskplan \
+        luci-app-taskplan \
         luci-app-autoreboot
     )
     local required_feed_dirs=(
