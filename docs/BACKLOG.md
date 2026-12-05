@@ -173,10 +173,11 @@ USB 控制器   usb@11200000（xhci-mtk）
 - `tailscale.settings.accept_routes='1'`、`RouteAll: true`、`dns_mode='magicdns'`；当前 table 52 只有 `100.64.0.0/10`，未发现冲突。
 - 下一版：确认是否需要接受 peer 子网路由；若不需要，设 `accept_routes=0`，避免与 LAN/mwan3 路由冲突。
 
-## B-014 mwan3 负载均衡默认规则未固化
+## B-014 mwan3 负载均衡默认规则（已撤销，2026-12-05）
 
-- 真机已启用 `mwan3.default_rule_v4.enabled=1`、`sticky=0`、`balanced`；出站 50/50 验证通过，Tailscale 未 pin（B 方案）。
-- 固件默认仍是 disabled；下一版决定是否用 uci-defaults 固化，并评估 Tailscale 未 pin 的闪断风险。
+- 真机曾启用 `mwan3.default_rule_v4.enabled=1`、`sticky=0`、`balanced`；出站 50/50 验证通过，Tailscale 未 pin（B 方案）。
+- **2026-12-05 决策**：多拨/多 WAN 全部撤销，只保留单 WAN；mwan3 包/服务/默认规则不再集成，默认规则不再固化。
+- **例外**：未来从 USB 接移动 PoE（4G/5G 模块）时再单独评估。
 
 ---
 
@@ -193,4 +194,22 @@ USB 控制器   usb@11200000（xhci-mtk）
 - 沙箱恢复：解包 148 个文件，`uci -c` 解析 0 错误；包含 `/etc/config`、`/etc/ddns`、`/etc/iptv-channels.txt`、`/etc/hotplug.d/iface`。
 - `s20p-backup` 的 `factory.bin` / `gpt-backup.bin` / `etc-config.tar.gz` 校验 OK；`factory`/`gpt` 属于刷机级恢复，未做破坏性测试。
 - 不含 `/usr/bin/iptv-xtream.py`、`ts-route-fix`（系统上已缺失）；OpenClash 配置另有 `openclash.tar.gz`。
+
+---
+
+## B-017 多拨 / 多 WAN 方案撤销（2026-12-05）
+
+- **决策**：目前不使用双 PPPoE、多 WAN；只保留单 WAN。mwan3 包/服务/默认规则移除；wanb、macvlan、firewall 中的 wanb 引用清理。
+- **实测依据**：
+  - A 单独 16 连接：~708 Mbps 下行；4 连接：~116 Mbps 上行。
+  - B 单独 16 连接：~528 Mbps 下行；4 连接：~122 Mbps 上行。
+  - A+B 同时 60 秒并发（华为 / 南大等国内镜像，HTTP/HTTPS 都试过）：合计始终 ~0.8–0.95 Gbps，未翻倍，接近 1G 总上限。
+  - 结论：两条 PPPoE 共享约 1G 总带宽（或存在本机/ONT 瓶颈），多拨没有 2x 收益；复杂度和 Tailscale/OpenClash 干扰不值得。
+- **例外**：未来从 USB 接移动 PoE（4G/5G 模块）属于另一种场景，再单独评估 USB WAN / mwan3。
+- **仓库变更**：
+  - deconfig 移除 `CONFIG_PACKAGE_mwan3` / `CONFIG_PACKAGE_luci-app-mwan3`。
+  - 删除 `mwan3-pre`、`89-mwan3-pre-enable`、`99-wanb-mwan3-route`。
+  - `update.sh` 不再更新 mwan3 源。
+  - 保留 `target_fixes.sh` 的 mwan3 补丁作为未来 USB PoE 备用（不构建 mwan3 时无影响）。
+- **真机**：已确认单 WAN，`pppoe-wan` 1.83.96.34，只有一条默认路由；mwan3 包/规则/表均无；备份 `/root/singlewan-20261205-152522`。
 
