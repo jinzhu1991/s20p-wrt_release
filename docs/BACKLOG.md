@@ -62,18 +62,17 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 ---
 
-## B-002 恢复 IPTV Xtream 服务（待源码）
+## B-002 IPTV 只提供 M3U（Xtream 已取消，2026-12-05）
 
-- **登记日期**：2026-12-04
-- **状态**：缺 `/usr/bin/iptv-xtream.py` 源码；旧备份、p6、宿主机镜像均未找到。
-- **需求**：恢复 8080 的 Xtream Codes 兼容 API（player_api.php / get.php / xmltv.php），供 InkonabTV / IPTV Smarters 使用。
-- **下一步**：向用户索取原始脚本，或按文档描述重写并做客户端兼容测试。
+- **决策**：IPTV 只提供 M3U，不再恢复/重写 Xtream API；`iptv-xtream.py` / 8080 不需要。
+- **现有 M3U 链路**：`/etc/iptv-channels.txt` → `channel_sync.py`（每日 04:30）→ `new_channels.txt` → `udpxy 4022`；客户端使用 M3U 地址。
+- **历史**：曾缺 `/usr/bin/iptv-xtream.py`；备份中只有 `10_disable_services` 引用 `iptvxtream`，无源码，已不再需要。
 
 ## B-003 恢复 IPTV 热插拔与路由修复脚本（待源码）
 
 - 缺 `/usr/bin/ts-route-fix`、`/etc/hotplug.d/iface/99-iptv`、`/etc/hotplug.d/iface/99-ts-route`。
 - 当前由 `iptvguard.sh`（每 2 分钟）兜底 IPTV；Tailscale 正常，暂不影响。
-- 下次构建可考虑把这些逻辑并入 iptvguard 或重新实现。
+- 2026-12-05：IPTV 只保留 M3U，Xtream 取消；这些 hotplug / `ts-route-fix` 对当前 M3U 非必需，`iptvguard` 兜底即可。
 
 ---
 
@@ -220,4 +219,13 @@ USB 控制器   usb@11200000（xhci-mtk）
 - **现象**：UCI `aria2.main.dir=/mnt/sd/Aria2` 但目录不存在；`/etc/init.d/aria2` 先执行 `[ -d "$dir" ]`，不存在就直接报 `Please create download dir first.` 退出，后面的 `_make_dir "$dir"` 永远执行不到。LuCI 只显示“Aria2 - 运行状态”，看不到错误。
 - **真机修复**：创建 `/mnt/sd/Aria2`，`chown aria2:aria2`、`chmod 775`；同步 UCI 与 `aria2.conf.main` 的 `dir`；服务 running，RPC 6800 正常，测试下载成功。
 - **下一版**：用 `wrt_core/files/S20P-WIFI-YES/etc/init.d/aria2` 覆盖包内 init，在检查前创建目录；`/mnt/*` 先确认父挂载存在，避免在 overlay 上误建；创建后 `chown "${user:-root}"`、`chmod 775`。
+
+---
+
+## B-019 taskplan start 的 arithmetic syntax error（2026-12-05 已修）
+
+- **现象**：`/etc/init.d/taskplan start` 打印 `/etc/rc.common: line 73: arithmetic syntax error`，返回码仍为 0；原始备份也能复现。
+- **定位**：`rc.common:73` 只是 `extra_command` 里的 `local cmd`，不是算术语句。实际是 taskplan 内 `lsum=$(uci -q show taskplan | grep -c "ltime\[[0-9]\]" || echo 0)` 在 0 匹配时，`grep -c` 输出 `0` 且退出码 1，`|| echo 0` 又追加一个 `0`，得到 `"0\n0"`；后面 `$((lsum-1))` 触发 arithmetic syntax error。`ssum` 同理。
+- **修复**：把这两处 `|| echo 0` 改为 `|| true`；真机已修，并加文件覆盖 `wrt_core/files/S20P-WIFI-YES/etc/init.d/taskplan`。
+- **结果**：`lsum=0`、`$((lsum-1))=-1` 不再报错；无功能影响，返回码仍 0。
 
