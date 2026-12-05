@@ -7,5 +7,6 @@ uci set igmpproxy.@phyint[0].network='iptv'
 uci set igmpproxy.@phyint[0].zone='iptv'
 uci -q delete igmpproxy.@phyint[0].altnet
 uci add_list igmpproxy.@phyint[0].altnet='10.114.0.0/16'
+uci add_list igmpproxy.@phyint[0].altnet='113.136.0.0/16'
 uci commit igmpproxy
 exit 0

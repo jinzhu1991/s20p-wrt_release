@@ -140,8 +140,9 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 - 配置 upstream 是 `network wan`、`altnet 192.168.1.0/24`，但 IPTV 源在 `pppoe-iptv`（10.114.170.80）。
 - 日志 `No interfaces found for source 10.114.170.80`，procd `crash loop 6 crashes`。
-- 2026-12-04 17:xx 真机已修：upstream `iptv`、zone `iptv`、altnet `10.114.0.0/16`；igmpproxy running，配置为 `phyint pppoe-iptv upstream`，udpxy 200。
-- 下一版：用 `etc/uci-defaults/92-igmpproxy-upstream` 固化。
+- 2026-12-04 17:xx 真机已修：upstream `iptv`、zone `iptv`，初始 altnet `10.114.0.0/16`；igmpproxy running，配置为 `phyint pppoe-iptv upstream`，udpxy 200。
+- 2026-12-05 随访：IPTV 组播源实际为 `113.136.x.x`，日志报 `source address ... not in any valid net`；真机 altnet 增加 `113.136.0.0/16`，重启后运行正常。
+- 下一版：用 `etc/uci-defaults/92-igmpproxy-upstream` 固化 `10.114.0.0/16` + `113.136.0.0/16`。
 
 ## B-009 taskplan 初始化脚本 status 缺失
 
