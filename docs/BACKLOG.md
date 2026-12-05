@@ -213,3 +213,11 @@ USB 控制器   usb@11200000（xhci-mtk）
   - 保留 `target_fixes.sh` 的 mwan3 补丁作为未来 USB PoE 备用（不构建 mwan3 时无影响）。
 - **真机**：已确认单 WAN，`pppoe-wan` 1.83.96.34，只有一条默认路由；mwan3 包/规则/表均无；备份 `/root/singlewan-20261205-152522`。
 
+---
+
+## B-018 Aria2 init 不自动创建下载目录（2026-12-05 真机已修，下一版内置）
+
+- **现象**：UCI `aria2.main.dir=/mnt/sd/Aria2` 但目录不存在；`/etc/init.d/aria2` 先执行 `[ -d "$dir" ]`，不存在就直接报 `Please create download dir first.` 退出，后面的 `_make_dir "$dir"` 永远执行不到。LuCI 只显示“Aria2 - 运行状态”，看不到错误。
+- **真机修复**：创建 `/mnt/sd/Aria2`，`chown aria2:aria2`、`chmod 775`；同步 UCI 与 `aria2.conf.main` 的 `dir`；服务 running，RPC 6800 正常，测试下载成功。
+- **下一版**：用 `wrt_core/files/S20P-WIFI-YES/etc/init.d/aria2` 覆盖包内 init，在检查前创建目录；`/mnt/*` 先确认父挂载存在，避免在 overlay 上误建；创建后 `chown "${user:-root}"`、`chmod 775`。
+
