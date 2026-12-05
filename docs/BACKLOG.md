@@ -181,12 +181,20 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 ---
 
-## B-015 nlbwmon 客户端流量不显示（真机已修）
+## B-015 nlbwmon 客户端流量不显示（2026-12-05 二次修复）
 
-- **原因**：`commit_interval` 是 `24h`；数据库文件名为 `20261201.db.gz`，LuCI 的 `nlbw` 工具只认 `YYYY-MM-DD`，`nlbwmon-action periods` 返回空，页面显示“获取不到客户端流量”。
-- **真机修复**：`commit_interval=1m`；`database_interval=2026-12-01/30`；旧库重命名为 `2026-12-01.db.gz`；重启 nlbwmon。
-- **验证**：`nlbwmon-action periods` 返回周期，`download` 已返回 `192.168.100.192` / `192.168.100.193` 的 HTTPS/HTTP 流量。
-- **下一版**：用 uci-defaults 固化 commit/period，或升级 `luci-app-nlbwmon` 兼容无横线日期。
+- **2026-12-04 初次处理**：`commit_interval` 从 `24h` 改为 `1m`，设置绝对周期 `2026-12-01/30`，尝试改名旧库；当时 `periods/download` 能返回数据。
+- **2026-12-05 复发**：LuCI「带宽监控」再次空白；`/usr/libexec/nlbwmon-action periods` 返回 `{ "periods": [ ] }`。
+- **根因 1（启动时区）**：`nlbwmon` 可能先于 `/tmp/TZ` / `/etc/TZ` 就绪启动，`localtime` 回退 UTC，按 `2026-12-01/30` 算出 `20261201`，去加载 `20261201.db.gz`；实际数据库是 `20261130.db.gz`。`nlbw -c list` 在第一个缺失周期就停止，所以 `periods` 为空。
+- **根因 2（残留实例）**：排查时执行的 `nlbwmon -h` 在此版本不会只打印帮助，而是继续以默认配置启动实例；多个实例反复重建 `/var/run/nlbwmon.sock`，客户端可能连到没有数据的实例。已全部清理，只保留 procd 管理的一个。
+- **根因 3（前端依赖）**：LuCI 页面调用的是 `/usr/libexec/nlbwmon-action`（`fs.exec_direct`），不是 ubus；`nlbwmon` 二进制没有 ubus 字符串与该页面无关。
+- **真机修复**：
+  - `/etc/init.d/nlbwmon` 在 `procd_set_param command` 前显式传入 `TZ=$(uci -q get system.@system[0].timezone)`（当前 `CST-8`），不再依赖 `/tmp/TZ` 的创建顺序。
+  - `/usr/libexec/nlbwmon-action` 的 `periods` 加 `sort -u`，去掉同一周期的重复项。
+  - 停止服务、清理所有 `nlbwmon` 进程和旧 socket 后重启；确认只有一个实例，`/proc/pid/environ` 中有 `TZ=CST-8`。
+- **验证**：`periods` 返回 `["2026-11-30"]`；`download -t 2026-11-30` 返回客户端流量；页面刷新后应能显示。
+- **说明**：周期标签当前是 `2026-11-30` 而不是 `2026-12-01`，是 `nlbwmon` 绝对周期按 UTC 对齐加本地时区造成的；数据仍是当前周期，文件与周期已一致。彻底消除这一天偏差需要修 `nlbwmon` 的 `timing.c`（改为本地午夜对齐）。
+- **下一版**：用 `wrt_core/files/S20P-WIFI-YES/etc/init.d/nlbwmon` 与 `.../usr/libexec/nlbwmon-action` 覆盖固化。
 
 ## B-016 备份/恢复验证（2026-12-04）
 
