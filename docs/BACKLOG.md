@@ -194,7 +194,8 @@ USB 控制器   usb@11200000（xhci-mtk）
   - 停止服务、清理所有 `nlbwmon` 进程和旧 socket 后重启；确认只有一个实例，`/proc/pid/environ` 中有 `TZ=CST-8`。
 - **验证**：`periods` 返回 `["2026-11-30"]`；`download -t 2026-11-30` 返回客户端流量；页面刷新后应能显示。
 - **说明**：周期标签当前是 `2026-11-30` 而不是 `2026-12-01`，是 `nlbwmon` 绝对周期按 UTC 对齐加本地时区造成的；数据仍是当前周期，文件与周期已一致。彻底消除这一天偏差需要修 `nlbwmon` 的 `timing.c`（改为本地午夜对齐）。
-- **下一版**：用 `wrt_core/files/S20P-WIFI-YES/etc/init.d/nlbwmon` 与 `.../usr/libexec/nlbwmon-action` 覆盖固化。
+- **重启注意**：`/var` 是 tmpfs，`/var/lib/nlbwmon` 会随重启清空；重启后首次 `commit_interval=1m` 之前页面可能暂时没有数据，1 分钟后自动出现，不是页面再次损坏。
+- **下一版**：用 `wrt_core/files/S20P-WIFI-YES/etc/init.d/nlbwmon` 与 `.../usr/libexec/nlbwmon-action` 覆盖固化；新增 `etc/uci-defaults/94-nlbwmon-defaults` 固化 `commit_interval=1m`、`database_interval=2026-12-01/30`，避免干净刷机回到 24h 默认。
 
 ## B-016 备份/恢复验证（2026-12-04）
 
