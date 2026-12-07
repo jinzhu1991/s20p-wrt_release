@@ -60,6 +60,8 @@ check "cron-iptvguard" "grep -q iptvguard /etc/crontabs/root && echo yes" '^yes$
 check "cron-notify-flush" "grep -q 'notify.sh --flush' /etc/crontabs/root && echo yes" '^yes$'
 check "rc-local" "grep -q iptvguard /etc/rc.local && echo yes" '^yes$'
 check "notify-example" "test -f /etc/notify.conf.example && echo yes" '^yes$'
+check "notify-ui" "test -f /www/luci-static/resources/view/notify.js && test -f /usr/share/luci/menu.d/luci-app-notify.json && echo yes" '^yes$'
+check "usb-ui" "test -f /www/luci-static/resources/view/usb-mode.js && test -f /usr/share/luci/menu.d/luci-app-usb-mode.json && echo yes" '^yes$'
 check "taskplan-status" "/etc/init.d/taskplan status" '^(running|disabled)$'
 check "usb-mode-status" "/usr/bin/usb-mode status" 'mode=usb3|mode=usb2'
 check "nlbwmon-periods" "/usr/libexec/nlbwmon-action periods" 'periods'
