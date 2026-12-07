@@ -1,0 +1,52 @@
+config reachability 'config'
+	option configured '1'
+
+config site 'baidu'
+	option name '百度'
+	option short '百'
+	option url 'https://www.baidu.com'
+
+config site 'tencent'
+	option name '腾讯'
+	option short '腾'
+	option url 'https://www.qq.com'
+
+config site 'aliyun'
+	option name '阿里云'
+	option short '阿'
+	option url 'https://www.aliyun.com'
+
+config site 'microsoft'
+	option name '微软'
+	option short '微'
+	option url 'https://www.microsoft.com'
+
+config site 'apple'
+	option name '苹果'
+	option short '苹'
+	option url 'https://www.apple.com'
+
+config site 'google'
+	option name '谷歌'
+	option short 'G'
+	option url 'https://www.google.com'
+
+config site 'wikipedia'
+	option name '维基百科'
+	option short 'W'
+	option url 'https://zh.wikipedia.org'
+
+config site 'github'
+	option name 'GitHub'
+	option short 'GH'
+	option url 'https://github.com'
+
+config site 'openai'
+	option name 'OpenAI'
+	option short 'AI'
+	option url 'https://api.openai.com'
+
+config site 'youtube'
+	option name 'YouTube'
+	option short 'YT'
+	option url 'https://www.youtube.com'

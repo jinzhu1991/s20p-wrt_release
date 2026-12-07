@@ -10,6 +10,7 @@ export const apiVersion = 1;
 
 const CSS = `
 .qs-reach-card {
+	position: relative;
 	--reach-accent: var(--qs-card-accent, #553afe);
 	--reach-ok: #1f9d68;
 	--reach-ok-soft: rgba(31,157,104,.10);
@@ -74,6 +75,24 @@ const CSS = `
 .qs-reach-card.summary .sites { grid-auto-rows: 50px; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 360px; }
 .qs-reach-card.summary .site { height: 50px; padding: 6px 7px; }
 .qs-reach-card.summary .site:nth-child(n+5) { display: none; }
+.qs-reach-card .header-actions { display: flex; align-items: center; gap: 7px; flex: none; }
+.qs-reach-card .edit-btn { min-height: 26px; padding: 3px 9px; border: 1px solid var(--reach-line); border-radius: 999px; background: var(--reach-soft); color: var(--reach-muted); font-size: 10px; cursor: pointer; }
+.qs-reach-card .edit-btn:hover { color: var(--reach-accent); border-color: var(--reach-accent); }
+.qs-reach-card .editor { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; gap: 7px; padding: 11px 13px; border-radius: inherit; background: var(--qs-card-panel, #fff); color: inherit; }
+.qs-reach-card .editor-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.qs-reach-card .editor-head strong { font-size: 14px; }
+.qs-reach-card .editor-head button { border: 0; background: transparent; color: var(--reach-muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.qs-reach-card .editor-list { display: flex; flex-direction: column; gap: 5px; min-height: 0; overflow: auto; }
+.qs-reach-card .editor-row { display: grid; grid-template-columns: minmax(70px, .7fr) minmax(140px, 1.8fr) auto; gap: 5px; align-items: center; }
+.qs-reach-card .editor-row input { min-width: 0; height: 28px; padding: 4px 7px; border: 1px solid var(--reach-line); border-radius: 6px; background: transparent; color: inherit; font-size: 11px; }
+.qs-reach-card .editor-row input:focus { outline: 2px solid var(--reach-accent); outline-offset: 1px; }
+.qs-reach-card .editor-row .remove { height: 28px; padding: 0 7px; border: 1px solid var(--reach-line); border-radius: 6px; background: transparent; color: var(--reach-fail); font-size: 10px; cursor: pointer; }
+.qs-reach-card .editor-add { align-self: flex-start; padding: 3px 8px; border: 1px dashed var(--reach-line); border-radius: 6px; background: transparent; color: var(--reach-accent); font-size: 10px; cursor: pointer; }
+.qs-reach-card .editor-error { padding: 5px 7px; border-radius: 5px; background: var(--reach-fail-soft); color: var(--reach-fail); font-size: 10px; }
+.qs-reach-card .editor-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: auto; }
+.qs-reach-card .editor-actions button { min-height: 28px; padding: 4px 9px; border: 1px solid var(--reach-line); border-radius: 6px; background: transparent; color: inherit; font-size: 10px; cursor: pointer; }
+.qs-reach-card .editor-actions .primary { border-color: var(--reach-accent); background: var(--reach-accent); color: #fff; }
+.qs-reach-card .editor-actions button:disabled { opacity: .5; cursor: not-allowed; }
 @container (max-width: 560px) {
 	.qs-reach-card .sites { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -101,6 +120,10 @@ export default defineComponent({
 	setup(props) {
 		const context = props.context;
 		const data = ref({ checkedAt: 0, sites: [] });
+		const editing = ref(false);
+		const draft = ref([]);
+		const saving = ref(false);
+		const editorError = ref('');
 		let timer = null;
 
 		async function load() {
@@ -112,6 +135,92 @@ export default defineComponent({
 				};
 			} catch (e) {
 				// Keep the last good result while the probe is restarting.
+			}
+		}
+
+		async function openEditor() {
+			editorError.value = '';
+			try {
+				const result = await context.request('/sites');
+				draft.value = (result.sites || []).map(function(site) {
+					return { name: site.name || '', url: site.url || '', short: site.short || '' };
+				});
+				editing.value = true;
+			} catch (e) {
+				editorError.value = '读取站点列表失败';
+			}
+		}
+
+		function closeEditor() {
+			editing.value = false;
+			editorError.value = '';
+		}
+
+		function addSite() {
+			if (draft.value.length >= 20)
+				return;
+			draft.value.push({ name: '', url: '', short: '' });
+		}
+
+		function removeSite(index) {
+			draft.value.splice(index, 1);
+		}
+
+		async function saveSites() {
+			const sites = draft.value.map(function(site) {
+				return {
+					name: (site.name || '').trim(),
+					url: (site.url || '').trim(),
+					short: (site.short || '').trim()
+				};
+			});
+			const invalid = sites.some(function(site) {
+				return !site.name || !/^https?:\/\//.test(site.url);
+			});
+
+			if (!sites.length || invalid) {
+				editorError.value = '每个站点需要名称和 http(s) 地址';
+				return;
+			}
+
+			saving.value = true;
+			editorError.value = '';
+			try {
+				const result = await context.request('/sites', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ sites: sites })
+				});
+				if (result.error) {
+					editorError.value = result.error;
+					return;
+				}
+				editing.value = false;
+				await load();
+			} catch (e) {
+				editorError.value = '保存失败，请重试';
+			} finally {
+				saving.value = false;
+			}
+		}
+
+		async function resetSites() {
+			saving.value = true;
+			editorError.value = '';
+			try {
+				const result = await context.request('/reset', { method: 'POST' });
+				if (result.error) {
+					editorError.value = result.error;
+					return;
+				}
+				draft.value = (result.sites || []).map(function(site) {
+					return { name: site.name || '', url: site.url || '', short: site.short || '' };
+				});
+				await load();
+			} catch (e) {
+				editorError.value = '恢复默认失败';
+			} finally {
+				saving.value = false;
 			}
 		}
 
@@ -151,12 +260,15 @@ export default defineComponent({
 					]),
 					h('div', { class: 'brand-copy' }, [
 						h('h2', {}, '网络可达性'),
-						h('div', { class: 'sub' }, '当前网络 · 10 个代表性站点')
+						h('div', { class: 'sub' }, total ? '当前网络 · ' + total + ' 个测试站点' : '当前网络 · 自定义测试站点')
 					])
 				]),
-				h('span', { class: 'pill' + (stale ? ' warn' : (failCount ? ' fail' : '')) }, [
-					h('span', { class: 'dot' }),
-					stale ? '检测中' : (okCount + '/' + total + ' 可达')
+				h('div', { class: 'header-actions' }, [
+					h('button', { class: 'edit-btn', onClick: openEditor, disabled: saving.value }, '编辑站点'),
+					h('span', { class: 'pill' + (stale ? ' warn' : (failCount ? ' fail' : '')) }, [
+						h('span', { class: 'dot' }),
+						stale ? '检测中' : (okCount + '/' + total + ' 可达')
+					])
 				])
 			]);
 
@@ -194,6 +306,39 @@ export default defineComponent({
 				h('div', { class: 'empty' }, stale ? '正在检测站点可达性…' : '暂无结果')
 			];
 
+			const editor = editing.value ? h('div', { class: 'editor' }, [
+				h('div', { class: 'editor-head' }, [
+					h('strong', {}, '编辑测试站点'),
+					h('button', { onClick: closeEditor, title: '关闭' }, '×')
+				]),
+				h('div', { class: 'editor-list' }, draft.value.map(function(site, index) {
+					return h('div', { class: 'editor-row' }, [
+						h('input', {
+							value: site.name || '',
+							placeholder: '名称',
+							onInput: function(event) { site.name = event.target.value; }
+						}),
+						h('input', {
+							value: site.url || '',
+							placeholder: 'https://example.com',
+							onInput: function(event) { site.url = event.target.value; }
+						}),
+						h('button', { class: 'remove', onClick: function() { removeSite(index); } }, '删除')
+					]);
+				})),
+				h('button', {
+					class: 'editor-add',
+					onClick: addSite,
+					disabled: draft.value.length >= 20
+				}, '+ 添加站点（' + draft.value.length + '/20）'),
+				editorError.value ? h('div', { class: 'editor-error' }, editorError.value) : null,
+				h('div', { class: 'editor-actions' }, [
+					h('button', { onClick: resetSites, disabled: saving.value }, '恢复默认'),
+					h('button', { onClick: closeEditor, disabled: saving.value }, '取消'),
+					h('button', { class: 'primary', onClick: saveSites, disabled: saving.value }, saving.value ? '保存中…' : '保存')
+				])
+			]) : null;
+
 			return h('div', { class: 'qs-reach-card' + (context.form === 'summary' ? ' summary' : '') }, [
 				h('style', CSS),
 				header,
@@ -206,7 +351,8 @@ export default defineComponent({
 						h('span', { class: 'warn' }, [ h('i'), '受限' ]),
 						h('span', { class: 'fail' }, [ h('i'), '不可达' ])
 					])
-				])
+				]),
+				editor
 			]);
 		};
 	}

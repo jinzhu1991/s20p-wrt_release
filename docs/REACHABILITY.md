@@ -34,7 +34,7 @@ HTTP 4xx/5xx   受限（琥珀色）
 ```text
 /usr/bin/reachability-check                         探测脚本，写 /tmp/reachability.json
 /usr/lib/lua/luci/controller/reachability_card.lua  LuCI 数据接口
-/www/luci-static/reachability/quickstart/card.7f2c9a10.js  磁贴前端
+/www/luci-static/reachability/quickstart/card.3a8d6f21.js  磁贴前端
 /usr/share/quickstart/cards.d/reachability.json      磁贴清单
 ```
 
@@ -50,6 +50,27 @@ HTTP 4xx/5xx   受限（琥珀色）
 - 结果超过 60 秒时，接口启动后台探测
 - 探测有 `/tmp/reachability.lock`，不会重复并发
 - 磁贴每 5 秒读取缓存；首次打开显示“正在检测”，约 4～8 秒后出结果
+
+
+
+## 自定义站点
+
+磁贴右上角“编辑站点”可以增删/修改测试站点，最多 20 个，最少 1 个。
+
+- 配置保存在 `/etc/config/reachability`
+- 每个站点包含 `name`、`short`、`url`
+- 支持“恢复默认”
+- 保存后立即触发一次新探测
+- URL 只接受 `http://` 或 `https://`
+- 名称不能包含引号、反斜杠、竖线
+
+数据接口：
+
+```text
+GET  /cgi-bin/luci/admin/services/reachability/card/sites
+POST /cgi-bin/luci/admin/services/reachability/card/sites
+POST /cgi-bin/luci/admin/services/reachability/card/reset
+```
 
 ## 构建
 

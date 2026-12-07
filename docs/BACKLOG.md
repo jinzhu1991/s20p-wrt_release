@@ -281,6 +281,7 @@ USB 控制器   usb@11200000（xhci-mtk）
 - QuickStart 首页第二个自定义磁贴 `plugin.reachability`，展示 10 个代表性站点：百度、腾讯、阿里云、微软、苹果、谷歌、维基百科、GitHub、OpenAI、YouTube。
 - 探测脚本 `/usr/bin/reachability-check` 并行 curl，结果缓存 `/tmp/reachability.json`；Lua 接口 `/cgi-bin/luci/admin/services/reachability/card/summary` 在缓存超过 60 秒时后台刷新。
 - 状态：2xx/3xx 可达（绿）、4xx/5xx 受限（黄）、000/超时不可达（红）；OpenAI 常见 421 显示受限。
-- 文件：`www/luci-static/reachability/quickstart/card.7f2c9a10.js`、`usr/share/quickstart/cards.d/reachability.json`、`usr/lib/lua/luci/controller/reachability_card.lua`、`usr/bin/reachability-check`。
+- 文件：`www/luci-static/reachability/quickstart/card.3a8d6f21.js`、`usr/share/quickstart/cards.d/reachability.json`、`usr/lib/lua/luci/controller/reachability_card.lua`、`usr/bin/reachability-check`。
+- 支持磁贴内“编辑站点”：最多 20 个，保存到 `/etc/config/reachability`，可恢复默认；URL 限 http(s)。
 - 详见 `docs/REACHABILITY.md`。
 
