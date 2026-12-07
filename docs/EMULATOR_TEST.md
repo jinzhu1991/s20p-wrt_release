@@ -84,3 +84,14 @@ PASS 全部；FAIL=0
   - `/etc/init.d/usb-mode status` 输出 `mode=usb3 port_disable=0 speed=5000Mbps`
   - `/etc/init.d/iptv-private status` 输出 `enabled`
 - 已知模拟器限制：guest `reboot -f` 后可能挂住，需要重启 QEMU 进程冷启动；这属于模拟器限制，不影响固件冷启动验收。
+
+## v1.1 候选构建（2026-12-07 23:04）
+
+- 产物：`immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin`（218M）
+- SHA256：`0c2df36ab369d56f4bc830b34b0e7b8ffb53788dbc1aa9f64adab859148acfc9`
+- 冷启动冒烟：`PASS=47 FAIL=0`（等待两个守护 running 后执行）
+- ttyd：默认 `enable=0`；设为 1 并 `sync` 后冷启动，自动 `running`、`:7681` 监听、7681/27681 均 200
+- OpenClash：`/var/etc/openclash.include` 开机创建为空文件，`fw4 check` rc=0，无 `unreachable path` 告警
+- 备份 v2：默认 `hour=4`；页面 200；实际备份到 tmpfs 成功（37.6K，53 个 config 文件，sha256 OK）；`keep=1` 只保留 1 份；锁正常释放
+- 通知 v3：页面 200；Mattermost/Slack/飞书 body 正确；2xx + `errcode` 错误体被判失败并写入队列
+- ddns-scripts：`2.8.7-r2`

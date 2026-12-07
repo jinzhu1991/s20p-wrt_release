@@ -185,3 +185,18 @@
 - 功能层核心用例（ttyd 真终端、SMB 实际读写、UPnP 实际映射、SmartDNS、aria2、taskplan、通知 mock POST、reachability、nlbwmon 数据、QuickStart 停用/恢复、netpolicy 健康、USB 模式切换、单 WAN 反向断言）均获真实数据面 PASS。
 - 无 FAIL；PARTIAL 项均为环境限制或默认配置策略，已在问题清单注明。
 - 可进入真机阶段验证 §11 列表。
+## 13. v1.1 候选追加验证（2026-12-07 23:0x）
+
+| 用例 | 结果 | 证据 |
+|---|---|---|
+| E2b ttyd 冷启动 | PASS | enable=1 + sync 后冷启动，未手工 start 即 `running`，`:7681` LISTEN，7681/27681 HTTP 200 |
+| E2c ttyd WAN 抖动恢复 | PASS | `ifdown wan; ifup wan` 后 hotplug 日志 `restart ttyd after wan ifup`，HTTP 200 |
+| H7 QuickStart include 预注册 | PASS | `firewall.quickstart_access_prepend` 已注册，`fw4 check` rc=0，Ruleset passes |
+| OpenClash include 告警 | PASS | `/var/etc/openclash.include` 开机创建 0 字节文件，`fw4 check` rc=0，`unreachable` 计数 0 |
+| 备份 v2 实际运行 | PASS | tmpfs 目标：37.6K、53 个 `etc/config/*`、sha256 OK；`keep=1` 仅 1 份；锁释放 |
+| 备份 v2 调度 | PASS | enabled=1 → `0 4 * * * /usr/sbin/router-backup # router-backup`；enabled=0 → 无该行；旧无标签行被清理 |
+| 备份 v2 内容选择 | PASS | opt+docker：包含 opt/opt/docker，排除 overlay2/image/containers/tmp；仅 opt：排除 opt/docker |
+| 通知 v3 格式 | PASS | Mattermost/Slack/飞书 body 正确；自定义模板/Header 之前已验证 |
+| 通知 v3 错误体 | PASS | HTTP 200 + `{"errcode":310000}` → `2xx-body-error`，入队 1 条，日志含 resp |
+| 备份/通知页面 | PASS | `/admin/system/routerbackup`、`/admin/system/notify` 均 200，字段渲染正常 |
+| 冒烟 | PASS | `PASS=47 FAIL=0`（最终镜像 `0c2df36a…`） |
