@@ -318,7 +318,7 @@ USB 控制器   usb@11200000（xhci-mtk）
   2. **iface hotplug**：`/etc/hotplug.d/iface/95-igmpproxy`
      - `iptv ifup`：仅当没有进程时 `start`，重复 ifup 不重启已有实例。
      - `iptv ifdown`：`stop`，并等待旧进程退出（最多 5 秒），降低紧接着 ifup 的 API 竞态。
-  3. **低频守护**：`/usr/bin/igmpproxy-guard` + `/etc/init.d/igmpproxy-guard`，每 60 秒检查一次，使用 `flock` 串行化：
+  3. **低频守护**：`/usr/bin/igmpproxy-guard` + `/etc/init.d/igmpproxy-guard`，每 30 秒检查一次，使用 `flock` 串行化：
      - IPTV down：停止 igmpproxy。
      - 无进程：启动。
      - 多实例：串行 stop → 等待 → 必要时 TERM/KILL → start 一个。
