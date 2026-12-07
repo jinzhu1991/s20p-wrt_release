@@ -33,9 +33,33 @@ VPN → Tailscale
 
 注意：这里显示的是 **tailscaled 启动以来的累计值**，不是实时速率；tailscaled 重启后归零。
 
-## 新增页面：Tailscale 节点流量
+## 首页磁贴：Tailscale 流量
 
-下一版增加一个只读页面：
+QuickStart 首页的“磁贴编辑”支持外部卡片（`quickstart-card-v1`）。已增加一个磁贴：
+
+```text
+/home → 磁贴编辑 → 磁贴库 → Tailscale 流量
+```
+
+实现：
+
+```text
+usr/share/quickstart/cards.d/tailscale.json
+www/luci-static/tailscale/quickstart/card.7a1c9e20.js
+usr/lib/lua/luci/controller/tailscale_card.lua
+```
+
+磁贴数据接口：
+
+```text
+/cgi-bin/luci/admin/services/tailscale/card/summary
+```
+
+磁贴每 3 秒拉取一次，只显示在线节点和实时速率，默认最多 4 行；摘要形态最多 2 行。磁贴底部“查看全部”打开完整页面。QuickStart 的卡片注册接口已返回 `plugin.tailscale`，说明清单被正确识别。
+
+## 详细页面：Tailscale 节点流量
+
+完整表格放在只读页面：
 
 ```text
 VPN → Tailscale 流量
