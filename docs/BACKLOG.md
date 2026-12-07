@@ -371,3 +371,16 @@ USB 控制器   usb@11200000（xhci-mtk）
   - JSON 转义、HTTP 状态记录、临时响应文件清理。
 - **验证**：真机 `--test` 返回 HTTP 200；用无效 URL 模拟失败，消息进入队列，`--flush` 正确保留并记录 `still failing`；测试队列已清理。
 - **文件**：`usr/bin/notify.sh`、`usr/share/luci/menu.d/luci-app-notify.json`、`usr/share/rpcd/acl.d/luci-app-notify.json`、`www/luci-static/resources/view/notify.js`、`etc/crontabs/root`、`etc/notify.conf.example`。
+
+## B-028 frp 0.70.1 -> 0.71.1 配置迁移（旧 INI -> UCI/TOML）
+
+- **登记日期**：2026-12-08
+- **现状**：真机 frps 以 `/usr/bin/frps -c /var/etc/frps.ini` 运行，旧 INI：
+  `bind_port=8025`、`bind_udp_port=6000`、`dashboard_port=9080`、`dashboard_user/pwd`、`token`、`transport.tls.force=true`。
+- **官方包**：`feeds/packages/net/frp` 0.71.1，init 生成 `/var/etc/frps.toml`，从 `/etc/config/frp` 的 `common` 段读取；`frps.uci-defaults` 只迁移 UCI 字段，不读 `/var/etc/frps.ini`。
+- **风险**：直接切官方 feed 会丢 8025/6000/9080/token 配置，frps 起不来。
+- **任务**：
+  1. 写迁移脚本，把 `/var/etc/frps.ini` 转成 `/etc/config/frp`（bind_addr/bind_port、bind_udp_port、quic_bind_port、admin_addr/port/user/pwd、token、tls_force）。
+  2. 保留旧 INI 备份；迁移后检查 8025/6000/9080 监听与 token。
+  3. 确认 `luci-app-frps` 与 0.71.1 TOML 字段兼容。
+  4. 真机验证通过后，再把 `frp` 从 custom_feed 移除。
