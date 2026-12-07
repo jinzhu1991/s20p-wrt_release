@@ -4,7 +4,7 @@
 
 ---
 
-## B-001 USB 2.0 / 3.0 速率切换管理（2026-12-07 已实现，下一版内置）
+## B-001 USB 2.0 / 3.0 速率切换管理（2026-12-07 已实现并真机验证，下一版内置）
 
 - **登记日期**：2026-12-04
 - **优先级**：中
@@ -367,4 +367,4 @@ USB 控制器   usb@11200000（xhci-mtk）
   - 成功推送后顺带清空旧队列；队列上限 50 条。
   - JSON 转义、HTTP 状态记录、临时响应文件清理。
 - **验证**：真机 `--test` 返回 HTTP 200；用无效 URL 模拟失败，消息进入队列，`--flush` 正确保留并记录 `still failing`；测试队列已清理。
-- **文件**：`usr/bin/notify.sh`、`etc/crontabs/root`、`etc/notify.conf.example`。
+- **文件**：`usr/bin/notify.sh`、`usr/share/luci/menu.d/luci-app-notify.json`、`usr/share/rpcd/acl.d/luci-app-notify.json`、`www/luci-static/resources/view/notify.js`、`etc/crontabs/root`、`etc/notify.conf.example`。
