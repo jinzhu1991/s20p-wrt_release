@@ -86,7 +86,9 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 ---
 
-## B-004 mwan3 双拨启动可靠性（v1.0.1 已修，下次构建生效）
+## B-004 mwan3 双拨启动可靠性（历史项，已被单 WAN 决策取代）
+
+> 2026-12-05 起固件只保留单 WAN（见 B-014 与下方单 WAN 决策项），mwan3/wanb 不再集成。以下内容仅为 v1.0.1 时期历史记录，不要在新固件上复现；`mwan3-pre` 相关文件已从固件覆盖层删除。
 
 - **登记日期**：2026-12-04
 - **背景**：v1.0.1 上启用 mwan3 3.6.12 时报 `unknown and tracking is down (31)`，表 1/3 为空；`mwan3rtmon` 日志 `cannot open nft batch file`，服务停在 inactive。
