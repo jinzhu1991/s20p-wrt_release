@@ -43,7 +43,8 @@ const CSS = `
 .qs-ts-card .pill { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border: 1px solid var(--ts-line); border-radius: 999px; background: var(--ts-soft); color: var(--ts-muted); font-size: 11px; white-space: nowrap; }
 .qs-ts-card .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ts-good); box-shadow: 0 0 0 3px var(--ts-good-soft); }
 .qs-ts-card .pill.offline .dot { background: var(--ts-warn); box-shadow: 0 0 0 3px var(--ts-warn-soft); }
-.qs-ts-card .hero { position: relative; display: flex; align-items: center; gap: 0; padding: 9px 11px 11px; border: 1px solid var(--ts-line); border-radius: 10px; background: var(--ts-soft); overflow: hidden; }
+.qs-ts-card .hero { position: relative; display: grid; grid-template-columns: 330px minmax(0, 1fr); align-items: stretch; gap: 0; padding: 9px 11px 11px; border: 1px solid var(--ts-line); border-radius: 10px; background: var(--ts-soft); overflow: hidden; }
+.qs-ts-card .hero-left { display: flex; align-items: center; min-width: 0; }
 .qs-ts-card .hero-online { display: flex; align-items: center; gap: 8px; min-width: 112px; padding-right: 14px; }
 .qs-ts-card .ring { position: relative; flex: none; width: 42px; height: 42px; display: grid; place-items: center; }
 .qs-ts-card .ring svg { position: absolute; inset: 0; width: 42px; height: 42px; transform: rotate(-90deg); }
@@ -57,12 +58,17 @@ const CSS = `
 .qs-ts-card .hero-metric.down strong { color: var(--ts-accent); }
 .qs-ts-card .hero-metric.up strong { color: var(--ts-good); }
 .qs-ts-card .hero-metric.idle strong { color: var(--ts-muted); font-weight: 500; }
-.qs-ts-card .spark { display: flex; flex-direction: column; gap: 1px; width: 132px; margin-left: auto; padding: 0 14px; border-left: 1px solid var(--ts-line); }
-.qs-ts-card .spark span { color: var(--ts-muted); font-size: 9px; letter-spacing: .04em; text-transform: uppercase; }
-.qs-ts-card .spark svg { display: block; width: 100%; height: 24px; overflow: visible; }
-.qs-ts-card .hero-state { display: flex; align-items: center; gap: 6px; padding-left: 14px; color: var(--ts-muted); font-size: 11px; white-space: nowrap; }
-.qs-ts-card .hero-state i { display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--ts-good); }
-.qs-ts-card .hero-state.idle i { background: var(--ts-warn); }
+.qs-ts-card .spark { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 14px; border-left: 1px solid var(--ts-line); }
+.qs-ts-card .spark-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ts-muted); font-size: 9px; letter-spacing: .04em; text-transform: uppercase; }
+.qs-ts-card .spark-window { text-transform: none; letter-spacing: 0; }
+.qs-ts-card .spark svg { display: block; width: 100%; height: 30px; overflow: visible; }
+.qs-ts-card .spark-axis { display: flex; justify-content: space-between; color: var(--ts-muted); font-size: 8px; }
+.qs-ts-card .spark-legend { display: flex; align-items: center; gap: 10px; color: var(--ts-muted); font-size: 9px; }
+.qs-ts-card .spark-legend .down { color: var(--ts-accent); }
+.qs-ts-card .spark-legend .up { color: var(--ts-good); }
+.qs-ts-card .spark-state { display: flex; align-items: center; gap: 5px; margin-left: auto; }
+.qs-ts-card .spark-state i { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--ts-good); }
+.qs-ts-card .spark-state.idle i { background: var(--ts-warn); }
 .qs-ts-card .hero-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(127,127,127,.12); }
 .qs-ts-card .hero-bar span { display: block; height: 100%; min-width: 3px; border-radius: 0 2px 2px 0; background: var(--ts-accent); }
 .qs-ts-card .peers { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 175px)); justify-content: center; grid-auto-rows: 86px; gap: 7px; min-height: 0; overflow: hidden; }
@@ -89,7 +95,7 @@ const CSS = `
 .qs-ts-card .ts-footer a { color: var(--ts-accent); text-decoration: none; white-space: nowrap; }
 .qs-ts-card.summary { grid-template-columns: minmax(0, 1fr); padding: 8px 10px; gap: 6px; }
 .qs-ts-card.summary .rail { display: none; }
-.qs-ts-card.summary .hero { padding: 7px 9px 9px; }
+.qs-ts-card.summary .hero { grid-template-columns: minmax(0, 1fr); padding: 7px 9px 9px; }
 .qs-ts-card.summary .ring { width: 36px; height: 36px; }
 .qs-ts-card.summary .ring svg { width: 36px; height: 36px; }
 .qs-ts-card.summary .ring strong { font-size: 15px; }
@@ -100,6 +106,7 @@ const CSS = `
 .qs-ts-card.summary .peer { height: 72px; padding: 7px 9px; }
 .qs-ts-card.summary .insight { display: none; }
 @container (max-width: 760px) {
+	.qs-ts-card .hero { grid-template-columns: minmax(0, 1fr); }
 	.qs-ts-card .spark { display: none; }
 }
 @container (max-width: 700px) {
@@ -107,10 +114,9 @@ const CSS = `
 	.qs-ts-card .rail { display: none; }
 }
 @container (max-width: 560px) {
-	.qs-ts-card .hero { flex-wrap: wrap; gap: 7px 0; }
+	.qs-ts-card .hero-left { flex-wrap: wrap; gap: 6px 0; }
 	.qs-ts-card .hero-online { min-width: 96px; }
 	.qs-ts-card .hero-metric { min-width: 78px; padding: 0 10px; }
-	.qs-ts-card .hero-state { width: 100%; margin-left: 0; padding: 2px 0 0; border-top: 1px solid var(--ts-line); }
 	.qs-ts-card .peers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 `;
@@ -173,8 +179,11 @@ export default defineComponent({
 		const context = props.context;
 		const data = ref({ peers: [], online: 0, total: 0, ipv4: '', history: [] });
 		const previous = {};
+		const sparkWidth = ref(360);
+		const sparkEl = ref(null);
 		let previousAt = Date.now();
 		let timer = null;
+		let observer = null;
 
 		async function load() {
 			try {
@@ -203,7 +212,7 @@ export default defineComponent({
 				}
 
 				history.push({ rx: rxTotal, tx: txTotal });
-				while (history.length > 24)
+				while (history.length > 240)
 					history.shift();
 
 				previousAt = now;
@@ -224,11 +233,20 @@ export default defineComponent({
 		onMounted(function() {
 			load();
 			timer = setInterval(load, 3000);
+			if (sparkEl.value && typeof ResizeObserver !== 'undefined') {
+				observer = new ResizeObserver(function(entries) {
+					if (entries[0] && entries[0].contentRect.width)
+						sparkWidth.value = entries[0].contentRect.width;
+				});
+				observer.observe(sparkEl.value);
+			}
 		});
 
 		onUnmounted(function() {
 			if (timer)
 				clearInterval(timer);
+			if (observer)
+				observer.disconnect();
 		});
 
 		return function() {
@@ -256,6 +274,13 @@ export default defineComponent({
 			const ratio = current.total ? Math.max(3, Math.round((current.online / current.total) * 100)) : 0;
 			const ringRadius = 18;
 			const ringLength = 2 * Math.PI * ringRadius;
+			const history = current.history || [];
+			const sampleCount = Math.max(2, Math.min(history.length || 2, Math.round((sparkWidth.value || 360) / 8)));
+			const visibleHistory = history.slice(-sampleCount);
+			const windowSeconds = Math.max(3, (sampleCount - 1) * 3);
+			const windowLabel = windowSeconds >= 60
+				? (windowSeconds / 60).toFixed(1).replace(/\.0$/, '') + ' 分钟'
+				: windowSeconds + ' 秒';
 
 			const rail = h('aside', { class: 'rail' }, [
 				h('span', { class: 'logo' }, [
@@ -285,37 +310,50 @@ export default defineComponent({
 			]);
 
 			const hero = h('div', { class: 'hero' }, [
-				h('div', { class: 'hero-online' }, [
-					h('div', { class: 'ring' }, [
-						h('svg', { viewBox: '0 0 42 42' }, [
-							h('circle', { cx: '21', cy: '21', r: ringRadius, fill: 'none', stroke: 'rgba(127,127,127,.18)', 'stroke-width': '4' }),
-							h('circle', { cx: '21', cy: '21', r: ringRadius, fill: 'none', stroke: 'var(--ts-accent)', 'stroke-width': '4', 'stroke-linecap': 'round', 'stroke-dasharray': ringLength.toFixed(2), 'stroke-dashoffset': (ringLength * (1 - ratio / 100)).toFixed(2) })
+				h('div', { class: 'hero-left' }, [
+					h('div', { class: 'hero-online' }, [
+						h('div', { class: 'ring' }, [
+							h('svg', { viewBox: '0 0 42 42' }, [
+								h('circle', { cx: '21', cy: '21', r: ringRadius, fill: 'none', stroke: 'rgba(127,127,127,.18)', 'stroke-width': '4' }),
+								h('circle', { cx: '21', cy: '21', r: ringRadius, fill: 'none', stroke: 'var(--ts-accent)', 'stroke-width': '4', 'stroke-linecap': 'round', 'stroke-dasharray': ringLength.toFixed(2), 'stroke-dashoffset': (ringLength * (1 - ratio / 100)).toFixed(2) })
+							]),
+							h('strong', {}, String(current.online || 0))
 						]),
-						h('strong', {}, String(current.online || 0))
+						h('div', { class: 'online-copy' }, [
+							h('span', {}, '在线节点'),
+							h('b', {}, '/ ' + (current.total || 0))
+						])
 					]),
-					h('div', { class: 'online-copy' }, [
-						h('span', {}, '在线节点'),
-						h('b', {}, '/ ' + (current.total || 0))
+					h('div', { class: 'hero-metric down' + (rxTotal > 0 ? '' : ' idle') }, [
+						h('span', {}, '下载'),
+						h('strong', {}, '↓ ' + formatRate(rxTotal))
+					]),
+					h('div', { class: 'hero-metric up' + (txTotal > 0 ? '' : ' idle') }, [
+						h('span', {}, '上传'),
+						h('strong', {}, '↑ ' + formatRate(txTotal))
 					])
 				]),
-				h('div', { class: 'hero-metric down' + (rxTotal > 0 ? '' : ' idle') }, [
-					h('span', {}, '下载'),
-					h('strong', {}, '↓ ' + formatRate(rxTotal))
-				]),
-				h('div', { class: 'hero-metric up' + (txTotal > 0 ? '' : ' idle') }, [
-					h('span', {}, '上传'),
-					h('strong', {}, '↑ ' + formatRate(txTotal))
-				]),
-				h('div', { class: 'spark' }, [
-					h('span', {}, '最近 72 秒'),
+				h('div', { class: 'spark', ref: function(el) { sparkEl.value = el; if (el && observer) observer.observe(el); } }, [
+					h('div', { class: 'spark-head' }, [
+						h('span', {}, '吞吐趋势'),
+						h('span', { class: 'spark-window' }, '最近 ' + windowLabel)
+					]),
 					h('svg', { viewBox: '0 0 120 32', preserveAspectRatio: 'none' }, [
-						sparkline(current.history || [], 'rx', 'var(--ts-accent)'),
-						sparkline(current.history || [], 'tx', 'var(--ts-good)')
+						sparkline(visibleHistory, 'rx', 'var(--ts-accent)'),
+						sparkline(visibleHistory, 'tx', 'var(--ts-good)')
+					]),
+					h('div', { class: 'spark-axis' }, [
+						h('span', {}, '−' + windowLabel),
+						h('span', {}, '现在')
+					]),
+					h('div', { class: 'spark-legend' }, [
+						h('span', { class: 'down' }, '↓ 下载'),
+						h('span', { class: 'up' }, '↑ 上传'),
+						h('span', { class: 'spark-state' + (idle ? ' idle' : '') }, [
+							h('i'),
+							h('span', {}, idle ? '空闲' : '传输中')
+						])
 					])
-				]),
-				h('div', { class: 'hero-state' + (idle ? ' idle' : '') }, [
-					h('i'),
-					h('span', {}, idle ? '空闲' : '传输中')
 				]),
 				h('div', { class: 'hero-bar' }, [
 					h('span', { style: 'width:' + ratio + '%' })
