@@ -63,7 +63,9 @@ pin_feeds() {
         esac
         [ -n "$sha" ] || continue
         if grep -qE "^src-git[[:space:]]+$name[[:space:]]" "$feeds_path"; then
-            sed -i -E "/^src-git[[:space:]]+$name[[:space:]]/ {s/\^[0-9a-f]+//g; s/$/^$sha/}" "$feeds_path"
+            # scripts/feeds prefers ;branch over ^commit; drop the branch and
+            # pin the commit so both branch-based feeds and plain feeds work.
+            sed -i -E "/^src-git[[:space:]]+$name[[:space:]]/ {s/\^[0-9a-f]+//g; s/;[^[:space:]]*$//; s/$/^$sha/}" "$feeds_path"
         fi
     done <"$lock"
 
