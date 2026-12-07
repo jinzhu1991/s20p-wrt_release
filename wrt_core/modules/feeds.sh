@@ -63,7 +63,7 @@ pin_feeds() {
         esac
         [ -n "$sha" ] || continue
         if grep -qE "^src-git[[:space:]]+$name[[:space:]]" "$feeds_path"; then
-            sed -i -E "s#^(src-git[[:space:]]+$name[[:space:]]+[^[:space:]]+)(\^[0-9a-f]+)?#\1^$sha#" "$feeds_path"
+            sed -i -E "/^src-git[[:space:]]+$name[[:space:]]/ {s/\^[0-9a-f]+//g; s/$/^$sha/}" "$feeds_path"
         fi
     done <"$lock"
 
