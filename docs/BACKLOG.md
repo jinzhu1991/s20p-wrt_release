@@ -239,3 +239,20 @@ USB 控制器   usb@11200000（xhci-mtk）
 - **修复**：把这两处 `|| echo 0` 改为 `|| true`；真机已修，并加文件覆盖 `wrt_core/files/S20P-WIFI-YES/etc/init.d/taskplan`。
 - **结果**：`lsum=0`、`$((lsum-1))=-1` 不再报错；无功能影响，返回码仍 0。
 
+---
+
+## B-020 QuickStart 设备管控与 quickstart-netpolicy（2026-12-07）
+
+- **QuickStart 是什么**：iStoreOS 的首页/设备管理后端，包名 `quickstart`（当前 0.18.0），LuCI 前端 `luci-app-quickstart`。设备列表、静态 IP、首页卡片、设备“停用网络”等都由它管理。
+- **电视断网怎么实现**：不是关 WiFi/DHCP，而是按 MAC 在防火墙 forward 链拦截。当前电视 `E8:51:77:04:D4:32` 同时存在：
+  - `/etc/config/quickstart-access.nft`：`iifname "br-lan" ether saddr ... jump reject_to_wan comment "QuickStart pause ..."`，由 firewall 的 `quickstart_access_prepend` include 插到 forward 链前部。
+  - `/etc/config/firewall`：`quickstart_block_e8517704d432`，`src_mac ... dest wan REJECT`，带 `quickstart_access_version=1`。
+  - 当前任务日志最新一条为 `verify/committed`（2026-12-07T02:37Z），所以电视断网是实际生效的。
+- **为什么不稳定**：
+  - `2026-12-07T02:23Z ~ 02:30Z` 的 5 次 restrictions 任务都是 `recover/recovery_required`，时间正好在 10:30 重启前后；任务被重启打断，需要恢复快照。
+  - `quickstart-netpolicy` 未安装；它是 QuickStart 新版设备策略/限速/配额的独立 eBPF/TC 引擎，缺失时 v2 策略层会报 `netpolicy_unavailable` / `recovery_required`，简单“停用网络”仍可回退到 nft 规则。
+- **quickstart-netpolicy 是什么**：`kenzok8/small-package` 里的独立包（0.2.1-rc20261113，aarch64），提供 `/usr/bin/quickstart-netpolicy`、init 和 `/etc/config/quickstart-netpolicy`；默认 `main.enabled=0`。不是 `quickstart` 的依赖，当前构建没有选中它，所以 `apk add quickstart-netpolicy` 找不到包。
+- **验证**：上游 aarch64 tarball SHA256 `ef2dd2...` 与 Makefile 一致；在真机用 lo 测试二进制可启动并加载 eBPF/TC（`--enable-traffic`），内核无 BTF 也能运行（自带 BTF）。
+- **构建处理**：`custom_feed.sh` 的包列表加入 `quickstart-netpolicy`，`istore.config` / `compile_base.config` 增加 `CONFIG_PACKAGE_quickstart-netpolicy=y`。保持默认 `enabled=0`，由 QuickStart 在需要 v2 策略时启动；简单“停用网络”继续走 nft 规则。
+- **待办**：下一版刷机后验证 QuickStart 的限速/设备策略页面；若仍报 recovery，再检查 netpolicy 是否被 QuickStart 自动 enable，以及是否需要清掉重复的 legacy `BL_` 防火墙规则。
+
