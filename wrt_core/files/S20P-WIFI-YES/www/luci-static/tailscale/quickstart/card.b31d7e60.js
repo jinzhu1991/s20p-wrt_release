@@ -220,7 +220,7 @@ export default defineComponent({
 				}
 
 				history.push({ rx: rxTotal, tx: txTotal });
-				while (history.length > 240)
+				while (history.length > 600)
 					history.shift();
 
 				previousAt = now;
@@ -281,7 +281,13 @@ export default defineComponent({
 			const cumulativeTx = onlinePeers.reduce(function(sum, peer) { return sum + (Number(peer.tx) || 0); }, 0);
 			const idle = rxTotal + txTotal <= 0;
 			const history = current.history || [];
-			const sampleCount = Math.max(2, Math.min(history.length || 2, Math.round((sparkWidth.value || 360) / 8)));
+			const chartWidth = sparkWidth.value || 360;
+			const targetSamples = chartWidth <= 400
+				? 40
+				: chartWidth >= 1100
+					? 600
+					: Math.round(40 + ((chartWidth - 400) / 700) * 560);
+			const sampleCount = Math.max(2, Math.min(history.length || 2, targetSamples));
 			const visibleHistory = history.slice(-sampleCount);
 			const windowSeconds = Math.max(3, (sampleCount - 1) * 3);
 			const peakRate = visibleHistory.reduce(function(max, sample) { return Math.max(max, sample.rx || 0, sample.tx || 0); }, 0);
@@ -366,12 +372,14 @@ export default defineComponent({
 						h('span', { class: 'path ' + ((peer.link || '').indexOf(':') >= 0 ? 'direct' : 'relay') }, connectionText(peer))
 					]),
 					h('div', { class: 'peer-ip' }, peer.ip || ''),
-					h('div', { class: 'peer-spark' }, [
-						h('svg', { viewBox: '0 0 120 24', preserveAspectRatio: 'none' }, [
-							sparkline(peer.history || [], 'rx', 'var(--ts-accent)', 24),
-							sparkline(peer.history || [], 'tx', 'var(--ts-good)', 24)
+					peer.online
+						? h('div', { class: 'peer-spark' }, [
+							h('svg', { viewBox: '0 0 120 24', preserveAspectRatio: 'none' }, [
+								sparkline(peer.history || [], 'rx', 'var(--ts-accent)', 24),
+								sparkline(peer.history || [], 'tx', 'var(--ts-good)', 24)
+							])
 						])
-					]),
+						: null,
 					peer.online
 						? h('div', { class: 'peer-rates' }, [
 							h('span', { class: idlePeer ? 'zero' : 'down' }, '↓' + formatRate(peer.rxRate)),
