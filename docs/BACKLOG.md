@@ -300,6 +300,36 @@ USB 控制器   usb@11200000（xhci-mtk）
   - `6000/udp` FRP P2P
   - `41641/udp` Tailscale
   - `500/udp` IPSec
-- FRP、Tailscale、IPSec 属于明确需要；**8897、3200、6881-6999 需要确认是否真的要从公网访问**。如果不是，下一版关闭，减少攻击面。
+- FRP、Tailscale、IPSec 属于明确需要；`3200/tcp` FastNet 外网测速和 `6881-6999/tcp+udp` aria2/BT 经确认需要保留。
+- **2026-12-07 决定**：`8897/tcp` LinkEase/易有云不使用，已关闭：
+  - `linkease_app_entry.main.enabled=0`，服务 stop + disable，进程和 `19290` 监听均消失。
+  - `firewall.linkease.enabled=0`，`fw4` reload 后 WAN 链不再有 `dport 8897`。
+  - 新增 `etc/uci-defaults/96-disable-linkease`，下一版首次启动自动执行；保留包本身，避免 iStore 依赖问题。
+- 当前 WAN 入站保留：`8025/tcp`、`18065/tcp`、`3200/tcp`、`6881-6999/tcp+udp`、`6000/udp`、`41641/udp`、`500/udp`。
 - `8767`（ysp-live）、`6800/6972`（aria2 RPC/BT）、`7681`（ttyd）、`7890`（OpenClash）、`22/80` 当前没有 WAN 放行，保持。
+
+---
+
+## B-025 igmpproxy 保活策略（2026-12-07 真机已修，下一版内置）
+
+- **根因**：`/etc/init.d/igmpproxy` 原来对每个 `interface.*` 事件执行 `reload`。IPTV 接口抖动时旧实例还没释放 MC-Router API，新实例报 `MC-Router API already in use`，procd 连续 6 次后判定 crash loop 并放弃。
+- **策略**（三层，不再逐事件 reload）：
+  1. **procd respawn**：`procd_set_param respawn 3600 5 0`，崩溃后无限重试，不会 5 次后放弃。
+  2. **iface hotplug**：`/etc/hotplug.d/iface/95-igmpproxy`
+     - `iptv ifup`：仅当没有进程时 `start`，重复 ifup 不重启已有实例。
+     - `iptv ifdown`：`stop`，并等待旧进程退出（最多 5 秒），降低紧接着 ifup 的 API 竞态。
+  3. **低频守护**：`/usr/bin/igmpproxy-guard` + `/etc/init.d/igmpproxy-guard`，每 60 秒检查一次，使用 `flock` 串行化：
+     - IPTV down：停止 igmpproxy。
+     - 无进程：启动。
+     - 多实例：串行 stop → 等待 → 必要时 TERM/KILL → start 一个。
+     - 配置缺失、配置不含当前 `l3_device`、配置比进程新、进程比 IPTV 接口老：串行 restart。
+     - 90 秒冷却，避免配置真的坏掉时每分钟反复重启；5 秒时间容差避免秒级 mtime 误差导致误重启。
+- **真机验证**：
+  - 重复 ifup：PID 不变。
+  - ifdown：进程停止；再次 ifup：正常启动。
+  - 手动 stop 后 guard 自动 start；连续运行不重复重启。
+  - 模拟“配置比进程新”：guard 重启一次，之后稳定，无 churn。
+  - 当前 `igmpproxy` 和 `igmpproxy-guard` 均 running，无新的 crash loop。
+- **文件**：`etc/init.d/igmpproxy`、`etc/hotplug.d/iface/95-igmpproxy`、`usr/bin/igmpproxy-guard`、`etc/init.d/igmpproxy-guard`、`etc/uci-defaults/95-igmpproxy-guard-enable`。
+- **仍存边界**：如果 netifd 漏发 ifdown 且接口以同名设备重建，guard 依靠 `l3_device`/接口 uptime/配置 mtime 在 60 秒内修复；极端密集的 ifdown/ifup 仍可能短暂竞态，但不会再形成 6 次 crash loop。
 

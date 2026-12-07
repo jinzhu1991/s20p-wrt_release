@@ -1,0 +1,23 @@
+#!/bin/sh
+# S20P: LinkEase / 易有云 is not used on this router.
+# Keep the package installed (iStore may reference it) but disable its
+# supervisor and the 8897/tcp WAN ACCEPT rule.
+if [ -x /etc/init.d/linkease-app-entry ]; then
+	if uci -q get linkease_app_entry.main >/dev/null; then
+		uci set linkease_app_entry.main.enabled='0'
+		uci commit linkease_app_entry
+	fi
+	/etc/init.d/linkease-app-entry stop >/dev/null 2>&1
+	/etc/init.d/linkease-app-entry disable >/dev/null 2>&1
+fi
+
+if uci -q get linkeasefull.@linkeasefull[0] >/dev/null; then
+	uci set linkeasefull.@linkeasefull[0].enabled='0'
+	uci commit linkeasefull
+fi
+
+if uci -q get firewall.linkease >/dev/null; then
+	uci set firewall.linkease.enabled='0'
+	uci commit firewall
+fi
+exit 0

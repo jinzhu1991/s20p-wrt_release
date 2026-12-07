@@ -1,0 +1,151 @@
+#!/bin/sh
+# S20P: keep exactly one healthy igmpproxy bound to the current IPTV interface.
+#
+# The init script no longer reloads on every netifd event: that raced the
+# MC-Router API (old instance still held it, new one failed with EADDRINUSE,
+# procd gave up after 6 crashes).  This guard is the slow safety net:
+#   - IPTV down            -> stop igmpproxy
+#   - no process           -> start it
+#   - several processes    -> serialized stop/wait/kill, then start one
+#   - stale config/binding -> serialized restart
+# Restarts are rate-limited so a genuinely broken config cannot churn.
+
+LOG=/tmp/igmpproxy-guard.log
+LOCK=/var/run/igmpproxy-guard.flock
+STATE=/var/run/igmpproxy-guard.state
+COOLDOWN=90
+
+log() {
+	echo "$(date '+%F %T') $*" >> "$LOG"
+	[ "$(wc -c < "$LOG" 2>/dev/null || echo 0)" -lt 65536 ] || {
+		tail -c 32768 "$LOG" > "$LOG.t" && mv "$LOG.t" "$LOG"
+	}
+}
+
+last_action=0
+[ -f "$STATE" ] && . "$STATE" 2>/dev/null
+case "$last_action" in
+	''|*[!0-9]*) last_action=0 ;;
+esac
+now=$(date +%s)
+
+can_act() {
+	[ $((now - last_action)) -ge "$COOLDOWN" ]
+}
+
+mark_action() {
+	last_action=$now
+	echo "last_action=$last_action" > "$STATE"
+}
+
+stop_all() {
+	/etc/init.d/igmpproxy stop >/dev/null 2>&1
+	i=0
+	while [ -n "$(pidof igmpproxy)" ] && [ "$i" -lt 5 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	# A manually started stray is not owned by procd; make sure it is gone
+	# before the next instance tries to claim the MC-Router API.
+	for p in $(pidof igmpproxy); do
+		kill -TERM "$p" 2>/dev/null
+	done
+	sleep 1
+	for p in $(pidof igmpproxy); do
+		kill -KILL "$p" 2>/dev/null
+	done
+}
+
+start_one() {
+	/etc/init.d/igmpproxy start >/dev/null 2>&1
+	sleep 2
+	if [ -n "$(pidof igmpproxy)" ]; then
+		if [ "$2" = "restart" ]; then
+			log "restarted ($1) pid=$(pidof igmpproxy)"
+		else
+			log "started ($1) pid=$(pidof igmpproxy)"
+		fi
+	else
+		log "start failed ($1)"
+	fi
+	mark_action
+}
+
+restart_one() {
+	stop_all
+	start_one "$1" restart
+}
+
+mkdir -p /var/run
+exec 9>"$LOCK"
+flock -n 9 || exit 0
+
+status=$(ubus call network.interface.iptv status 2>/dev/null)
+[ -n "$status" ] || exit 0
+
+up=$(printf '%s' "$status" | jsonfilter -e '@.up' 2>/dev/null)
+ip=$(printf '%s' "$status" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)
+l3dev=$(printf '%s' "$status" | jsonfilter -e '@.l3_device' 2>/dev/null)
+
+if [ "$up" != "true" ] || [ -z "$ip" ]; then
+	if [ -n "$(pidof igmpproxy)" ]; then
+		stop_all
+		log "stopped: iptv down (ip=${ip:-none})"
+	fi
+	exit 0
+fi
+
+pids=$(pidof igmpproxy)
+if [ -z "$pids" ]; then
+	can_act && start_one "no process"
+	exit 0
+fi
+
+set -- $pids
+if [ "$#" -gt 1 ]; then
+	# Duplicate instances are unsafe: both may fight for the API.  Do not
+	# wait for the cooldown here.
+	restart_one "multiple instances: $pids"
+	exit 0
+fi
+
+if [ ! -s /var/etc/igmpproxy.conf ]; then
+	can_act && restart_one "missing config"
+	exit 0
+fi
+
+if [ -n "$l3dev" ] && ! awk -v d="$l3dev" '$1 == "phyint" && $2 == d { found = 1 } END { exit !found }' /var/etc/igmpproxy.conf; then
+	can_act && restart_one "config does not contain $l3dev"
+	exit 0
+fi
+
+hz=100
+# OpenWrt MT7986 builds use CONFIG_HZ=100.  Verified on the S20P by
+# comparing /proc/<pid> mtime with btime + starttime/HZ (1 s rounding).
+btime=$(awk '/^btime /{ print $2; exit }' /proc/stat)
+start_ticks=$(awk '{ print $22 }' "/proc/$pids/stat" 2>/dev/null)
+[ -n "$btime" ] && [ -n "$start_ticks" ] || exit 0
+proc_start=$((btime + start_ticks / hz))
+
+# If the config was regenerated after this process started, the process is
+# still using the old upstream/downstream devices.  Allow 5 s of tolerance:
+# config mtime and /proc starttime are second-granular and the config is
+# written just before the process starts.
+conf_mtime=$(date -r /var/etc/igmpproxy.conf +%s 2>/dev/null)
+[ -n "$conf_mtime" ] || conf_mtime=0
+if [ "$conf_mtime" -gt $((proc_start + 5)) ]; then
+	can_act && restart_one "config newer than process"
+	exit 0
+fi
+
+iface_uptime=$(printf '%s' "$status" | jsonfilter -e '@.uptime' 2>/dev/null)
+case "$iface_uptime" in
+	''|*[!0-9]*) iface_uptime= ;;
+esac
+if [ -n "$iface_uptime" ]; then
+	iface_start=$((now - iface_uptime))
+	if [ "$proc_start" -lt $((iface_start - 5)) ]; then
+		can_act && restart_one "process older than iptv interface"
+		exit 0
+	fi
+fi
