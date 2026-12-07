@@ -10,7 +10,7 @@
 # 策略：按播单 tvg-id 精确裁剪；任一源失败不影响其他；结果不达标不覆盖
 
 RAW1="/tmp/epg_pw.xml"; RAW2="/tmp/epg_ph.xml"; RAW3="/tmp/epg_lb.xml"
-TPL="/opt/share/iptv/iptv.template.m3u"
+if [ -f /opt/share/iptv/iptv.template.m3u ]; then TPL=/opt/share/iptv/iptv.template.m3u; else TPL=/root/iptv.template.m3u; fi
 OUT="/www/iptv/epg.xml"
 LOG="$(/usr/bin/logdir)/epg.log"
 
@@ -33,10 +33,11 @@ fetch "https://peterhchina.github.io/iptv/EPG.xml" "$RAW2" 100000 && OK=$((OK+1)
 fetch "https://laobaiepg.laobaitv.net/guide_mainland.xml" "$RAW3" 100000 && OK=$((OK+1))
 [ "$OK" -eq 0 ] && { log "三源全部失败，保留旧 EPG"; exit 1; }
 
+mkdir -p "$(dirname "$OUT")"
 IDS=$(grep -oE 'tvg-id="[^"]+"' "$TPL" 2>/dev/null | sed 's/tvg-id="//;s/"//' | sort -u)
 CNT=$(echo "$IDS" | grep -c .)
 [ "$CNT" -lt 20 ] && { log "播单有效 id 仅 $CNT，放弃"; exit 1; }
-printf '%s\n' $IDS > /tmp/epg_ids.txt
+printf '%s\n' "$IDS" > /tmp/epg_ids.txt
 
 python3 - "$OUT.new" <<'PY'
 import sys,re,os,datetime

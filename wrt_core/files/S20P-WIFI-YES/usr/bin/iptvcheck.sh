@@ -8,8 +8,9 @@ BAD=""
 while IFS='|' read -r N A; do
   [ -z "$A" ] && continue
   TOTAL=$((TOTAL+1))
-  B=$(curl -s -m 6 -o /dev/null -w "%{size_download}" "http://127.0.0.1:4022/udp/$A" 2>/dev/null)
-  if [ "${B:-0}" -lt 1000 ] 2>/dev/null; then
+  R=$(curl -s -m 6 -o /dev/null -w "%{http_code}/%{size_download}" "http://127.0.0.1:4022/udp/$A" 2>/dev/null)
+  C=${R%%/*}; B=${R##*/}
+  if [ "$C" != "200" ] || [ "${B:-0}" -lt 1000 ] 2>/dev/null; then
     FAIL=$((FAIL+1))
     BAD="$BAD $N"
   fi

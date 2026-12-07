@@ -12,7 +12,7 @@ log "SAFE REBOOT begin: sync + stop writers + umount"
 sync; sync
 
 # 2) 停掉会持续写盘的服务，避免 umount 时 busy
-for svc in openclash aria2; do
+for svc in openclash aria2 samba4; do
     [ -x "/etc/init.d/$svc" ] && /etc/init.d/"$svc" stop >/dev/null 2>&1
 done
 sleep 2

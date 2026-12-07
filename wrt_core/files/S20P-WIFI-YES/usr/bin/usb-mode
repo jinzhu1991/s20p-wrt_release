@@ -154,6 +154,9 @@ status_mode() {
 case "${1:-status}" in
 	status) status_mode ;;
 	apply)
+		mkdir -p /var/run
+		exec 9>/var/run/usb-mode.lock
+		flock -n 9 || { echo "usb-mode busy" >&2; exit 1; }
 		if [ -n "${2:-}" ]; then
 			uci -q set "$CONF.main.mode=$2"
 			uci -q commit "$CONF"

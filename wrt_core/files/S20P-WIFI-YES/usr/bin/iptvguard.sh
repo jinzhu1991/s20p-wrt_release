@@ -16,6 +16,12 @@
 LOG=/tmp/iptvguard.log
 STATE=/tmp/iptvguard.state
 COOLDOWN=300
+LOCK=/var/run/iptvguard.lock
+
+# Serialize cron and the --boot/FORCE callers; a repair can take >2 minutes.
+mkdir -p /var/run
+exec 9>"$LOCK"
+flock -n 9 || exit 0
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 

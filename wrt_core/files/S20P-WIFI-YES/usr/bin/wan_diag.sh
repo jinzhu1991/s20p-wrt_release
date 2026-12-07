@@ -124,8 +124,8 @@ wan_http_multi() {
 
 wan_http_probe() {
     _u=${1:-http://connect.rom.miui.com/generate_204}
-    _c=$(curl -s -m 5 -o /dev/null -w "%{http_code}" "$_u" 2>/dev/null)
-    [ "$_c" = "204" ] && return 0
+    _c=$(curl -s -m 5 --interface pppoe-wan -o /dev/null -w "%{http_code}" "$_u" 2>/dev/null)
+    case "$_c" in 200|204) return 0 ;; esac
     return 1
 }
 

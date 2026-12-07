@@ -26,6 +26,11 @@ for m in $(awk '$1 ~ /^\/dev\/sd/ {print $2}' /proc/mounts 2>/dev/null); do
 done
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
+# One netguard at a time: probes/remedies can take longer than the 5m cron.
+mkdir -p /var/run
+exec 9>/var/run/netguard.lock
+flock -n 9 || exit 0
+
 WANF=0; NETQF=0; CLASHF=0; MODE=OK; NEXTP=0; NEXTT=0; STOPPED=0; RETRY=0; WRST=0; CRST=0; DDF=0; DDRST=0
 PFAIL=0   # 链路健康但出网失败的连续轮数（fail-open 判据）
 LASTWAN=""; LASTWAN6=""; XHRST=0; NOUSB=0; PFAIL=0
@@ -46,15 +51,22 @@ COUNTED=0
 # 原实现比对 /var/run/ddns/*.ip 与真实地址，但该文件在更新成功后并不总会重写，
 # 导致长期误判 stale、DDRST 两次用尽后永久空转（2026-11-29 实测 DDF=12/DDRST=2）。
 # IP 变化的可靠触发由下方 LASTWAN 比对负责，这里只兜"进程死了"。
-DDNS_N=$(pgrep -f "[d]ynamic_dns_updater" 2>/dev/null | wc -l)
-[ -z "$DDNS_N" ] && DDNS_N=0
-if [ "$DDNS_N" -lt 2 ]; then
-    DDF=$((DDF+1))
-    if [ "$DDF" -ge 2 ] && [ "$DDRST" -lt 3 ]; then
-        log "DDNS updater 存活数=$DDNS_N(<2) 连续 ${DDF} 次, restart ddns (#$((DDRST+1)))"
-        /usr/bin/notify.sh WARN DDNS "DDNS 更新进程异常，自动重启 (#$((DDRST+1)))"
-        /etc/init.d/ddns restart >/dev/null 2>&1
-        DDF=0; DDRST=$((DDRST+1))
+# Only watchdog DDNS when at least one DDNS section is enabled.
+DDNS_ENABLED=$(uci -q show ddns 2>/dev/null | grep -c "enabled='1'")
+[ -z "$DDNS_ENABLED" ] && DDNS_ENABLED=0
+if [ "$DDNS_ENABLED" -gt 0 ]; then
+    DDNS_N=$(pgrep -f "[d]ynamic_dns_updater" 2>/dev/null | wc -l)
+    [ -z "$DDNS_N" ] && DDNS_N=0
+    if [ "$DDNS_N" -lt 2 ]; then
+        DDF=$((DDF+1))
+        if [ "$DDF" -ge 2 ] && [ "$DDRST" -lt 3 ]; then
+            log "DDNS updater 存活数=$DDNS_N(<2) 连续 ${DDF} 次, restart ddns (#$((DDRST+1)))"
+            /usr/bin/notify.sh WARN DDNS "DDNS 更新进程异常，自动重启 (#$((DDRST+1)))"
+            /etc/init.d/ddns restart >/dev/null 2>&1
+            DDF=0; DDRST=$((DDRST+1))
+        fi
+    else
+        DDF=0; DDRST=0
     fi
 else
     DDF=0; DDRST=0
@@ -68,21 +80,28 @@ if ls /dev/sd? >/dev/null 2>&1 && ! mount | grep -q " /mnt/sd "; then
 fi
 
 # ---- USB 端口卡死自愈：连续 2 次无 sd 设备即复位 xHCI（每轮最多 2 次）----
-if ls /dev/sd? >/dev/null 2>&1; then
-    NOUSB=0
-else
-    NOUSB=$((NOUSB+1))
-    if [ "$NOUSB" -ge 2 ] && [ "$XHRST" -lt 2 ]; then
-        log "USB: no device for ${NOUSB} checks, reset xhci (#$((XHRST+1)))"
-        /usr/bin/notify.sh CRIT USBRESET "USB 设备丢失，复位 xHCI (#$((XHRST+1)))"
-        echo 11200000.usb > /sys/bus/platform/drivers/xhci-mtk/unbind 2>/dev/null
-        sleep 3
-        echo 11200000.usb > /sys/bus/platform/drivers/xhci-mtk/bind 2>/dev/null
-        sleep 10
-        /sbin/block mount >/dev/null 2>&1
-        XHRST=$((XHRST+1)); NOUSB=0
-        log "USB: after reset dev=$(ls /dev/sd? 2>/dev/null | tr "\n" " ")"
+# Only do this when /mnt/sd is actually configured; otherwise a router with
+# no USB disk would reset xHCI pointlessly.
+if grep -q "target '/mnt/sd'" /etc/config/fstab 2>/dev/null; then
+    if ls /dev/sd? >/dev/null 2>&1; then
+        NOUSB=0
+    else
+        NOUSB=$((NOUSB+1))
+        if [ "$NOUSB" -ge 2 ] && [ "$XHRST" -lt 2 ]; then
+            log "USB: no device for ${NOUSB} checks, reset xhci (#$((XHRST+1)))"
+            /usr/bin/notify.sh CRIT USBRESET "USB 设备丢失，复位 xHCI (#$((XHRST+1)))"
+            echo 11200000.usb > /sys/bus/platform/drivers/xhci-mtk/unbind 2>/dev/null
+            sleep 3
+            echo 11200000.usb > /sys/bus/platform/drivers/xhci-mtk/bind 2>/dev/null
+            sleep 10
+            /sbin/block mount >/dev/null 2>&1
+            [ -x /usr/bin/usb-mode ] && /usr/bin/usb-mode apply >/dev/null 2>&1
+            XHRST=$((XHRST+1)); NOUSB=0
+            log "USB: after reset dev=$(ls /dev/sd? 2>/dev/null | tr "\n" " ")"
+        fi
     fi
+else
+    NOUSB=0
 fi
 # ---- 本地检查 ----
 WAN_L=0
@@ -163,9 +182,11 @@ if [ "$T" -ge "$NEXTP" ] && [ "$WAN_L" -eq 1 ] && [ "$UP_SEC" -ge "$GRACE" ]; th
             NETQF=$((NETQF+1))
             # 只有"链路层完全健康(_rc=0)且出网失败"才算代理故障候选。
             # _rc=1 的链路可疑不该走 fail-open，那是 W3/重拨的职责。
-            case "$DIAG_OUT" in
-                success:*) PFAIL=$((PFAIL+1)) ;;
-                *)         PFAIL=0 ;;
+            case "$VERDICT" in
+                warning:transient_ok*) PFAIL=0 ;;
+                *)
+                    case "$DIAG_OUT" in success:*) PFAIL=$((PFAIL+1)) ;; *) PFAIL=0 ;; esac
+                    ;;
             esac
             setmode WARN "$VERDICT (不重拨)"
             log "[WARN] $VERDICT | diag=$DIAG_OUT | PFAIL=$PFAIL"

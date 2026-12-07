@@ -18,8 +18,8 @@ import collections
 import threading
 import queue
 
-PLAYLIST = '/opt/share/iptv/iptv.template.m3u'
-POOL_FILE = '/opt/share/iptv/channel_pool.json'
+PLAYLIST = '/opt/share/iptv/iptv.template.m3u' if os.path.exists('/opt/share/iptv/iptv.template.m3u') else '/root/iptv.template.m3u'
+POOL_FILE = '/opt/share/iptv/channel_pool.json' if os.path.exists('/opt/share/iptv/channel_pool.json') else '/etc/channel_pool.json'
 _LOG_DIR = '/mnt/sd/logs' if os.path.ismount('/mnt/sd') else '/tmp/logs'
 try:
     os.makedirs(_LOG_DIR, exist_ok=True)
@@ -182,6 +182,7 @@ def main():
                         pool[n].append(u)
         except Exception:
             pass
+    os.makedirs(os.path.dirname(POOL_FILE), exist_ok=True)
     tmp = POOL_FILE + '.new'
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(dict(pool), f, ensure_ascii=False)
@@ -189,6 +190,9 @@ def main():
     log(f'池子: {len(pool)} 频道 / {sum(len(v) for v in pool.values())} 线路')
 
     # 2. 读播单，找出公网频道
+    if not os.path.exists(PLAYLIST):
+        log('播单不存在，跳过同步')
+        return
     header, items = load_playlist()
     net_items = [(idx, n, u, l) for idx, (n, u, l) in enumerate(items)
                  if not any(x in u for x in LOCAL)]
