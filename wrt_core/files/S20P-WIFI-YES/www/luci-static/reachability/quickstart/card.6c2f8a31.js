@@ -88,7 +88,7 @@ const CSS = `
 .qs-reach-card .editor-row input:focus { outline: 2px solid var(--reach-accent); outline-offset: 1px; }
 .qs-reach-card .editor-row .remove { height: 28px; padding: 0 7px; border: 1px solid var(--reach-line); border-radius: 6px; background: transparent; color: var(--reach-fail); font-size: 10px; cursor: pointer; }
 .qs-reach-card .editor-interval { display: flex; align-items: center; gap: 8px; color: var(--reach-muted); font-size: 10px; }
-.qs-reach-card .editor-interval select { height: 26px; padding: 2px 6px; border: 1px solid var(--reach-line); border-radius: 6px; background: transparent; color: inherit; font-size: 10px; }
+.qs-reach-card .editor-interval input { width: 70px; height: 26px; padding: 2px 6px; border: 1px solid var(--reach-line); border-radius: 6px; background: transparent; color: inherit; font-size: 10px; }
 .qs-reach-card .editor-add { align-self: flex-start; padding: 3px 8px; border: 1px dashed var(--reach-line); border-radius: 6px; background: transparent; color: var(--reach-accent); font-size: 10px; cursor: pointer; }
 .qs-reach-card .editor-error { padding: 5px 7px; border-radius: 5px; background: var(--reach-fail-soft); color: var(--reach-fail); font-size: 10px; }
 .qs-reach-card .editor-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: auto; }
@@ -150,7 +150,7 @@ export default defineComponent({
 				draft.value = (result.sites || []).map(function(site) {
 					return { name: site.name || '', url: site.url || '', short: site.short || '' };
 				});
-				draftInterval.value = Math.max(1, Math.round((Number(result.interval) || 300) / 60));
+				draftInterval.value = Math.max(0, Math.round((Number(result.interval) || 300) / 60));
 				editing.value = true;
 			} catch (e) {
 				editorError.value = '读取站点列表失败';
@@ -183,9 +183,14 @@ export default defineComponent({
 			const invalid = sites.some(function(site) {
 				return !site.name || !/^https?:\/\//.test(site.url);
 			});
+			const minutes = Number(draftInterval.value);
 
 			if (!sites.length || invalid) {
 				editorError.value = '每个站点需要名称和 http(s) 地址';
+				return;
+			}
+			if (!Number.isInteger(minutes) || minutes < 0 || minutes > 10080) {
+				editorError.value = '自动刷新必须是 0 到 10080 之间的整数分钟';
 				return;
 			}
 
@@ -195,7 +200,7 @@ export default defineComponent({
 				const result = await context.request('/sites', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ sites: sites, interval: draftInterval.value * 60 })
+					body: JSON.stringify({ sites: sites, interval: minutes * 60 })
 				});
 				if (result.error) {
 					editorError.value = result.error;
@@ -222,7 +227,7 @@ export default defineComponent({
 				draft.value = (result.sites || []).map(function(site) {
 					return { name: site.name || '', url: site.url || '', short: site.short || '' };
 				});
-				draftInterval.value = Math.max(1, Math.round((Number(result.interval) || 300) / 60));
+				draftInterval.value = Math.max(0, Math.round((Number(result.interval) || 300) / 60));
 				await load();
 			} catch (e) {
 				editorError.value = '恢复默认失败';
@@ -258,12 +263,12 @@ export default defineComponent({
 		return function() {
 			const sites = data.value.sites || [];
 			const checkedAt = data.value.checkedAt || 0;
-			const intervalSeconds = data.value.interval || 300;
-			const intervalLabel = intervalSeconds >= 60
-				? (intervalSeconds / 60).toFixed(1).replace(/\.0$/, '') + ' 分钟'
-				: intervalSeconds + ' 秒';
+			const intervalSeconds = Number(data.value.interval) || 0;
+			const intervalLabel = intervalSeconds <= 0
+				? '已关闭'
+				: (intervalSeconds / 60).toFixed(1).replace(/\.0$/, '') + ' 分钟';
 			const age = checkedAt ? Math.max(0, Math.floor(Date.now() / 1000) - checkedAt) : 0;
-			const stale = !sites.length || age > intervalSeconds + 30 || refreshing.value;
+			const stale = !sites.length || (intervalSeconds > 0 && age > intervalSeconds + 30) || refreshing.value;
 			const okCount = sites.filter(function(site) { return site.status === 'ok'; }).length;
 			const warnCount = sites.filter(function(site) { return site.status === 'warn'; }).length;
 			const failCount = sites.filter(function(site) { return site.status === 'fail'; }).length;
@@ -354,15 +359,17 @@ export default defineComponent({
 				})),
 				h('div', { class: 'editor-interval' }, [
 					h('label', {}, '自动刷新'),
-					h('select', {
+					h('input', {
+						type: 'number',
+						min: '0',
+						max: '10080',
+						step: '1',
 						value: String(draftInterval.value),
-						onChange: function(event) { draftInterval.value = Number(event.target.value) || 5; }
-					}, [1, 5, 10, 30, 60].map(function(minutes) {
-						return h('option', {
-							value: String(minutes),
-							selected: draftInterval.value === minutes
-						}, minutes + ' 分钟');
-					}))
+						onInput: function(event) {
+							draftInterval.value = event.target.value === '' ? 0 : Number(event.target.value);
+						}
+					}),
+					h('span', {}, '分钟 · 0 = 关闭自动刷新')
 				]),
 				h('button', {
 					class: 'editor-add',
@@ -383,7 +390,7 @@ export default defineComponent({
 				summary,
 				h('div', { class: 'sites' }, body),
 				h('footer', {}, [
-					h('span', {}, stale ? '首次检测约需几秒 · 每 ' + intervalLabel + ' 更新' : '每 ' + intervalLabel + ' 自动检测 · 5 秒刷新显示'),
+					h('span', {}, intervalSeconds <= 0 ? '自动刷新已关闭 · 点击“刷新”手动检测' : (stale ? '首次检测约需几秒 · 每 ' + intervalLabel + ' 更新' : '每 ' + intervalLabel + ' 自动检测 · 5 秒刷新显示')),
 					h('span', { class: 'legend' }, [
 						h('span', {}, [ h('i'), '可达' ]),
 						h('span', { class: 'warn' }, [ h('i'), '受限' ]),

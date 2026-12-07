@@ -26,11 +26,11 @@ local function interval()
 	local uci = uci_cursor()
 	local value = tonumber(uci:get("reachability", "config", "interval")) or DEFAULT_INTERVAL
 
-	if value < 60 then
-		return 60
+	if value < 0 then
+		return 0
 	end
-	if value > 3600 then
-		return 3600
+	if value > 604800 then
+		return 604800
 	end
 	return value
 end
@@ -131,8 +131,8 @@ local function parse_sites()
 	end
 
 	local interval_value = tonumber(request.interval)
-	if interval_value ~= nil and (interval_value < 60 or interval_value > 3600) then
-		return nil, nil, "自动刷新间隔必须在 60 秒到 3600 秒之间"
+	if interval_value ~= nil and (interval_value < 0 or interval_value > 604800) then
+		return nil, nil, "自动刷新间隔必须在 0 到 604800 秒之间（0 表示关闭）"
 	end
 
 	local sites = {}
@@ -189,7 +189,9 @@ function summary()
 	local checked = raw and tonumber(raw:match('"checkedAt":(%d+)')) or 0
 	local now = os.time()
 
-	if checked == 0 or now - checked > interval() then
+	if checked == 0 then
+		trigger()
+	elseif interval() > 0 and now - checked > interval() then
 		trigger()
 	end
 

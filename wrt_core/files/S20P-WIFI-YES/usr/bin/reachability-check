@@ -18,7 +18,11 @@ if [ -f /etc/config/reachability ]; then
 	case "$interval" in
 		''|*[!0-9]*) interval=300 ;;
 	esac
-	[ "$interval" -ge 60 ] && [ "$interval" -le 3600 ] || interval=300
+	if [ "$interval" -lt 0 ] || [ "$interval" -gt 604800 ]; then
+		interval=300
+	elif [ "$interval" -ne 0 ] && [ "$interval" -lt 60 ]; then
+		interval=300
+	fi
 
 	for id in $(uci -q show reachability 2>/dev/null | sed -n 's/^reachability\.\([^=]*\)=site$/\1/p'); do
 		name=$(uci -q get "reachability.$id.name")
