@@ -1,5 +1,6 @@
 config reachability 'config'
 	option configured '1'
+	option interval '300'
 
 config site 'baidu'
 	option name '百度'

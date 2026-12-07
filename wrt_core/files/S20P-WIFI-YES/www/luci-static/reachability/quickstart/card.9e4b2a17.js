@@ -75,7 +75,7 @@ const CSS = `
 .qs-reach-card.summary .sites { grid-auto-rows: 50px; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 360px; }
 .qs-reach-card.summary .site { height: 50px; padding: 6px 7px; }
 .qs-reach-card.summary .site:nth-child(n+5) { display: none; }
-.qs-reach-card .header-actions { display: flex; align-items: center; gap: 7px; flex: none; }
+.qs-reach-card .header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex: none; flex-wrap: wrap; }
 .qs-reach-card .edit-btn { min-height: 26px; padding: 3px 9px; border: 1px solid var(--reach-line); border-radius: 999px; background: var(--reach-soft); color: var(--reach-muted); font-size: 10px; cursor: pointer; }
 .qs-reach-card .edit-btn:hover { color: var(--reach-accent); border-color: var(--reach-accent); }
 .qs-reach-card .editor { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; gap: 7px; padding: 11px 13px; border-radius: inherit; background: var(--qs-card-panel, #fff); color: inherit; }
@@ -87,6 +87,8 @@ const CSS = `
 .qs-reach-card .editor-row input { min-width: 0; height: 28px; padding: 4px 7px; border: 1px solid var(--reach-line); border-radius: 6px; background: transparent; color: inherit; font-size: 11px; }
 .qs-reach-card .editor-row input:focus { outline: 2px solid var(--reach-accent); outline-offset: 1px; }
 .qs-reach-card .editor-row .remove { height: 28px; padding: 0 7px; border: 1px solid var(--reach-line); border-radius: 6px; background: transparent; color: var(--reach-fail); font-size: 10px; cursor: pointer; }
+.qs-reach-card .editor-interval { display: flex; align-items: center; gap: 8px; color: var(--reach-muted); font-size: 10px; }
+.qs-reach-card .editor-interval select { height: 26px; padding: 2px 6px; border: 1px solid var(--reach-line); border-radius: 6px; background: transparent; color: inherit; font-size: 10px; }
 .qs-reach-card .editor-add { align-self: flex-start; padding: 3px 8px; border: 1px dashed var(--reach-line); border-radius: 6px; background: transparent; color: var(--reach-accent); font-size: 10px; cursor: pointer; }
 .qs-reach-card .editor-error { padding: 5px 7px; border-radius: 5px; background: var(--reach-fail-soft); color: var(--reach-fail); font-size: 10px; }
 .qs-reach-card .editor-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: auto; }
@@ -119,11 +121,13 @@ export default defineComponent({
 
 	setup(props) {
 		const context = props.context;
-		const data = ref({ checkedAt: 0, sites: [] });
+		const data = ref({ checkedAt: 0, interval: 300, sites: [] });
 		const editing = ref(false);
 		const draft = ref([]);
 		const saving = ref(false);
 		const editorError = ref('');
+		const draftInterval = ref(5);
+		const refreshing = ref(false);
 		let timer = null;
 
 		async function load() {
@@ -131,6 +135,7 @@ export default defineComponent({
 				const result = await context.request('/summary');
 				data.value = {
 					checkedAt: Number(result.checkedAt) || 0,
+					interval: Number(result.interval) || 300,
 					sites: Array.isArray(result.sites) ? result.sites : []
 				};
 			} catch (e) {
@@ -145,6 +150,7 @@ export default defineComponent({
 				draft.value = (result.sites || []).map(function(site) {
 					return { name: site.name || '', url: site.url || '', short: site.short || '' };
 				});
+				draftInterval.value = Math.max(1, Math.round((Number(result.interval) || 300) / 60));
 				editing.value = true;
 			} catch (e) {
 				editorError.value = '读取站点列表失败';
@@ -189,7 +195,7 @@ export default defineComponent({
 				const result = await context.request('/sites', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ sites: sites })
+					body: JSON.stringify({ sites: sites, interval: draftInterval.value * 60 })
 				});
 				if (result.error) {
 					editorError.value = result.error;
@@ -216,11 +222,26 @@ export default defineComponent({
 				draft.value = (result.sites || []).map(function(site) {
 					return { name: site.name || '', url: site.url || '', short: site.short || '' };
 				});
+				draftInterval.value = Math.max(1, Math.round((Number(result.interval) || 300) / 60));
 				await load();
 			} catch (e) {
 				editorError.value = '恢复默认失败';
 			} finally {
 				saving.value = false;
+			}
+		}
+
+		async function manualRefresh() {
+			refreshing.value = true;
+			editorError.value = '';
+			try {
+				await context.request('/refresh', { method: 'POST' });
+				data.value = { checkedAt: 0, interval: data.value.interval || 300, sites: [] };
+				await load();
+			} catch (e) {
+				editorError.value = '刷新失败，请重试';
+			} finally {
+				refreshing.value = false;
 			}
 		}
 
@@ -237,8 +258,12 @@ export default defineComponent({
 		return function() {
 			const sites = data.value.sites || [];
 			const checkedAt = data.value.checkedAt || 0;
+			const intervalSeconds = data.value.interval || 300;
+			const intervalLabel = intervalSeconds >= 60
+				? (intervalSeconds / 60).toFixed(1).replace(/\.0$/, '') + ' 分钟'
+				: intervalSeconds + ' 秒';
 			const age = checkedAt ? Math.max(0, Math.floor(Date.now() / 1000) - checkedAt) : 0;
-			const stale = !sites.length || age > 90;
+			const stale = !sites.length || age > intervalSeconds + 30 || refreshing.value;
 			const okCount = sites.filter(function(site) { return site.status === 'ok'; }).length;
 			const warnCount = sites.filter(function(site) { return site.status === 'warn'; }).length;
 			const failCount = sites.filter(function(site) { return site.status === 'fail'; }).length;
@@ -264,6 +289,7 @@ export default defineComponent({
 					])
 				]),
 				h('div', { class: 'header-actions' }, [
+					h('button', { class: 'edit-btn', onClick: manualRefresh, disabled: refreshing.value }, refreshing.value ? '刷新中…' : '刷新'),
 					h('button', { class: 'edit-btn', onClick: openEditor, disabled: saving.value }, '编辑站点'),
 					h('span', { class: 'pill' + (stale ? ' warn' : (failCount ? ' fail' : '')) }, [
 						h('span', { class: 'dot' }),
@@ -326,6 +352,18 @@ export default defineComponent({
 						h('button', { class: 'remove', onClick: function() { removeSite(index); } }, '删除')
 					]);
 				})),
+				h('div', { class: 'editor-interval' }, [
+					h('label', {}, '自动刷新'),
+					h('select', {
+						value: String(draftInterval.value),
+						onChange: function(event) { draftInterval.value = Number(event.target.value) || 5; }
+					}, [1, 5, 10, 30, 60].map(function(minutes) {
+						return h('option', {
+							value: String(minutes),
+							selected: draftInterval.value === minutes
+						}, minutes + ' 分钟');
+					}))
+				]),
 				h('button', {
 					class: 'editor-add',
 					onClick: addSite,
@@ -345,7 +383,7 @@ export default defineComponent({
 				summary,
 				h('div', { class: 'sites' }, body),
 				h('footer', {}, [
-					h('span', {}, stale ? '首次检测约需几秒 · 每 60 秒更新' : '每 60 秒自动检测 · HTTP 响应即视为可达'),
+					h('span', {}, stale ? '首次检测约需几秒 · 每 ' + intervalLabel + ' 更新' : '每 ' + intervalLabel + ' 自动检测 · 5 秒刷新显示'),
 					h('span', { class: 'legend' }, [
 						h('span', {}, [ h('i'), '可达' ]),
 						h('span', { class: 'warn' }, [ h('i'), '受限' ]),

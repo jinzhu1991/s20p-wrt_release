@@ -2,7 +2,7 @@ module("luci.controller.reachability_card", package.seeall)
 
 local CACHE = "/tmp/reachability.json"
 local CHECK = "/usr/bin/reachability-check"
-local MAX_AGE = 60
+local DEFAULT_INTERVAL = 300
 local MAX_SITES = 20
 
 local DEFAULTS = {
@@ -20,6 +20,19 @@ local DEFAULTS = {
 
 local function uci_cursor()
 	return require("luci.model.uci").cursor()
+end
+
+local function interval()
+	local uci = uci_cursor()
+	local value = tonumber(uci:get("reachability", "config", "interval")) or DEFAULT_INTERVAL
+
+	if value < 60 then
+		return 60
+	end
+	if value > 3600 then
+		return 3600
+	end
+	return value
 end
 
 local function trigger()
@@ -98,18 +111,34 @@ local function write_sites(sites)
 	uci:commit("reachability")
 end
 
+local function write_interval(value)
+	local uci = uci_cursor()
+
+	if uci:get("reachability", "config") == nil then
+		uci:set("reachability", "config", "reachability")
+	end
+	uci:set("reachability", "config", "configured", "1")
+	uci:set("reachability", "config", "interval", tostring(value))
+	uci:commit("reachability")
+end
+
 local function parse_sites()
 	local jsonc = require("luci.jsonc")
 	local request = jsonc.parse(luci.http.content() or "")
 
 	if type(request) ~= "table" or type(request.sites) ~= "table" then
-		return nil, "无效的站点列表"
+		return nil, nil, "无效的站点列表"
+	end
+
+	local interval_value = tonumber(request.interval)
+	if interval_value ~= nil and (interval_value < 60 or interval_value > 3600) then
+		return nil, nil, "自动刷新间隔必须在 60 秒到 3600 秒之间"
 	end
 
 	local sites = {}
 	for _, site in ipairs(request.sites) do
 		if type(site) ~= "table" then
-			return nil, "站点格式无效"
+			return nil, nil, "站点格式无效"
 		end
 
 		local name = type(site.name) == "string" and site.name:match("^%s*(.-)%s*$") or ""
@@ -117,13 +146,13 @@ local function parse_sites()
 		local short = type(site.short) == "string" and site.short:match("^%s*(.-)%s*$") or ""
 
 		if not valid_name(name) then
-			return nil, "站点名称不能为空，且不能包含引号、反斜杠或竖线"
+			return nil, nil, "站点名称不能为空，且不能包含引号、反斜杠或竖线"
 		end
 		if not valid_url(url) then
-			return nil, "站点地址必须以 http:// 或 https:// 开头，且不能包含空格"
+			return nil, nil, "站点地址必须以 http:// 或 https:// 开头，且不能包含空格"
 		end
 		if #short > 12 or short:find("[%c\"\\|]") then
-			return nil, "站点简称过长或包含非法字符"
+			return nil, nil, "站点简称过长或包含非法字符"
 		end
 
 		sites[#sites + 1] = {
@@ -134,10 +163,10 @@ local function parse_sites()
 	end
 
 	if #sites < 1 or #sites > MAX_SITES then
-		return nil, "站点数量必须在 1 到 " .. MAX_SITES .. " 之间"
+		return nil, nil, "站点数量必须在 1 到 " .. MAX_SITES .. " 之间"
 	end
 
-	return sites
+	return sites, interval_value, nil
 end
 
 function index()
@@ -145,6 +174,7 @@ function index()
 	entry({"admin", "services", "reachability", "card", "summary"}, call("summary"), nil).leaf = true
 	entry({"admin", "services", "reachability", "card", "sites"}, call("sites"), nil).leaf = true
 	entry({"admin", "services", "reachability", "card", "reset"}, call("reset"), nil).leaf = true
+	entry({"admin", "services", "reachability", "card", "refresh"}, call("refresh"), nil).leaf = true
 end
 
 function summary()
@@ -159,7 +189,7 @@ function summary()
 	local checked = raw and tonumber(raw:match('"checkedAt":(%d+)')) or 0
 	local now = os.time()
 
-	if checked == 0 or now - checked > MAX_AGE then
+	if checked == 0 or now - checked > interval() then
 		trigger()
 	end
 
@@ -167,13 +197,13 @@ function summary()
 	if raw then
 		luci.http.write(raw)
 	else
-		luci.http.write_json({ checkedAt = 0, sites = {} })
+		luci.http.write_json({ checkedAt = 0, interval = interval(), sites = {} })
 	end
 end
 
 function sites()
 	if luci.http.getenv("REQUEST_METHOD") == "POST" then
-		local sites, error_message = parse_sites()
+		local sites, interval_value, error_message = parse_sites()
 		if not sites then
 			luci.http.status(400, "Bad Request")
 			luci.http.prepare_content("application/json")
@@ -182,15 +212,18 @@ function sites()
 		end
 
 		write_sites(sites)
+		if interval_value ~= nil then
+			write_interval(interval_value)
+		end
 		os.remove(CACHE)
 		trigger()
 		luci.http.prepare_content("application/json")
-		luci.http.write_json({ sites = read_sites() })
+		luci.http.write_json({ sites = read_sites(), interval = interval() })
 		return
 	end
 
 	luci.http.prepare_content("application/json")
-	luci.http.write_json({ sites = read_sites() })
+	luci.http.write_json({ sites = read_sites(), interval = interval() })
 end
 
 function reset()
@@ -200,8 +233,21 @@ function reset()
 	end
 
 	write_sites(DEFAULTS)
+	write_interval(DEFAULT_INTERVAL)
 	os.remove(CACHE)
 	trigger()
 	luci.http.prepare_content("application/json")
-	luci.http.write_json({ sites = read_sites() })
+	luci.http.write_json({ sites = read_sites(), interval = interval() })
+end
+
+function refresh()
+	if luci.http.getenv("REQUEST_METHOD") ~= "POST" then
+		luci.http.status(405, "Method Not Allowed")
+		return
+	end
+
+	os.remove(CACHE)
+	trigger()
+	luci.http.prepare_content("application/json")
+	luci.http.write_json({ ok = true, interval = interval() })
 end

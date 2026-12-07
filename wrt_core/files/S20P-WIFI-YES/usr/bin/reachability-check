@@ -12,7 +12,14 @@ mkdir "$LOCK" 2>/dev/null || exit 0
 trap 'rm -rf "$TMP" "$LOCK"' EXIT
 mkdir -p "$TMP"
 
+interval=300
 if [ -f /etc/config/reachability ]; then
+	interval=$(uci -q get reachability.config.interval 2>/dev/null)
+	case "$interval" in
+		''|*[!0-9]*) interval=300 ;;
+	esac
+	[ "$interval" -ge 60 ] && [ "$interval" -le 3600 ] || interval=300
+
 	for id in $(uci -q show reachability 2>/dev/null | sed -n 's/^reachability\.\([^=]*\)=site$/\1/p'); do
 		name=$(uci -q get "reachability.$id.name")
 		short=$(uci -q get "reachability.$id.short")
@@ -62,7 +69,7 @@ now=$(date +%s)
 tmpout="$OUT.tmp"
 
 {
-	printf '{"checkedAt":%s,"sites":[' "$now"
+	printf '{"checkedAt":%s,"interval":%s,"sites":[' "$now" "$interval"
 	first=1
 	while IFS='|' read -r id name short url; do
 		[ -n "$id" ] || continue
