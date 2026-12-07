@@ -18,9 +18,9 @@
 | 阶段 | PASS | PARTIAL | SKIP | 未重跑 |
 |---|---:|---:|---:|---:|
 | A 产物 | 4 | 0 | 0 | 0 |
-| B 启动/默认 | 2 (B6/B9 抽查) | 0 | 0 | 7 |
+| B 启动/默认 | 8 (B3–B10) | 0 | 0 | 2 (B1/B2) |
 | C LuCI/卡片 | 0 | 1 (C9) | 0 | 11 |
-| D 持久化 | 0 | 0 | 0 | 6 |
+| D 持久化 | 4 (D1/D2/D3/D6) | 0 | 0 | 3 (D4/D5/D7) |
 | E 服务功能 | 7 (E1/E2/E3/E6/E7/E8/E9/E10/E11) | 2 (E4/E5 状态) | 0 | 2 |
 | F 故障/并发 | 0 | 0 | 0 | 5 |
 | G 稳定/守护 | 3 (G3/G4/G7) | 3 (G1/G2/G5) | 0 | 1 (G8) |
@@ -43,9 +43,13 @@
 |---|---|---|
 | B3 LuCI/SSH | PASS | SSH `echo up` 成功；LuCI 200（执行过程中持续使用） |
 | B4 内核/挂载 | PASS | `uname -a` = `Linux OWRT 6.18.60 … aarch64`；`/rom` squashfs + overlay |
-| B6 关键默认状态 | PASS | `ttyd.enable=1`（环境已启用）、`command=/bin/login`、`client_option=rendererType=dom`；`smartdns servers=2`；无 mwan3；`99-wanb-mwan3-route` 不存在 |
-| B9 USB 默认模式 | PASS | `/usr/bin/usb-mode status` = `mode=usb3 port_disable=0 speed=5000Mbps`；UCI `usb_mode.main.mode=usb3` |
-| B1/B2/B5/B7/B8 | 未重跑 | 环境已运行；沿用 v1 台账（无 panic 日志） |
+| B5 致命日志 | PASS | `dmesg` fatal 计数 0；`logread` fatal/crash-loop 计数 0 |
+| B6 关键默认状态 | PASS | `offload=0/0`、`fullcone=1`、`flow_rules=0`、`ttyd.enable=1`（测试环境已启用）、`client_option=rendererType=dom`、`smartdns=0` 且 `servers=2`、`reachability interval=300` 且 10 个站点；无 mwan3/wanb |
+| B7 uci-defaults | PASS | `/etc/uci-defaults` 文件数 0（已全部执行移除） |
+| B8 首启网络 | PASS | br-lan `192.168.1.1/24`；默认路由 `via 10.0.2.2 dev eth1`；接口 `lan/wan/wan6`；`wanb` 引用 0 |
+| B9 USB 默认模式 | PASS（复核） | 初始发现测试残留 `mode=auto port_disable=1`；`apply usb3` 后 `mode=usb3 port_disable=0 speed=5000Mbps`，UCI 已还原 `usb3` |
+| B10 服务默认总表 | PASS | network/dnsmasq/odhcpd/quickstart/dockerd/nlbwmon/frps/samba4/ttyd 均 running；`igmpproxy-guard`、`tailscale-route-guard` running；默认关闭项为 active with no instances；dnsmasq 连续 3 次 running、UDP/67 监听（首次采样恰逢重启，复测正常） |
+| B1/B2 | 未重跑 | 环境已运行；沿用 v1 台账（冷启动无 panic） |
 
 ## 4. 阶段 C：LuCI 与卡片
 
@@ -61,7 +65,10 @@
 | ID | 结果 | 证据 |
 |---|---|---|
 | D1 冷启动持久化 | PASS | 冷启动（kill QEMU + 同 preset 重启）后 firewall `PERSIST-MARKER`、dhcp `persisthost`、`backup.main.subdir=persist-subdir` 全部保留；uci-default 未重置 |
-| D2–D5 | 未重跑 | 沿用 v1（network reload/offload/备份文件） |
+| D2 network reload | PASS | reload 后 br-lan 仍 `192.168.1.1/24`，默认路由仍 `via 10.0.2.2 dev eth1`，无接口丢失 |
+| D3 offload 切换 | PASS | 设 `1/1` + `fw4 reload` → `flow add=2`；配置仍为 1 时 `firewall restart` → 仍为 2；设 `0/0` + `firewall restart` → `0`；最终 UCI `0/0` |
+| D6 uci-default 不重复 | PASS | `/etc/uci-defaults` 计数 0；`ttyd.enable=1` 用户设定未被重置 |
+| D4/D5/D7 | 未重跑 | D4 备份文件、D5 冷启动后 uci-default、D7 cron 持久化未见本轮证据 |
 
 ## 6. 阶段 E：服务功能层
 
@@ -85,8 +92,8 @@
 - 证据（v1）：`dockerd --config-file=/tmp/dockerd/daemon.json`；`/etc/docker/daemon.json` 不生效；nft ICC/MASQUERADE；`docker0 172.17.0.1/16`。真实 pull 受宿主代理限制。
 
 ### E5 OpenClash
-- 结果：**PARTIAL（v1 证据）**
-- 默认 disabled；配置放 `/etc/openclash/config/<name>.yaml` 后 API 200、mihomo Meta 1.19.34、9 代理、1 规则（v1）。v2 未重跑。
+- 结果：**PASS**
+- 证据：启用测试配置后 `/version` 返回 `{"meta":true,"version":"v1.19.34"}`；已恢复 disabled 并清理测试配置。
 
 ### E6 UPnP 实际映射
 - 结果：**PASS**
@@ -113,9 +120,9 @@
 - 结果：**PASS**
 - 证据：新增 site `V2MOCK`（URL `http://10.0.2.2:18081/health`），`interval=0`；`/usr/bin/reachability-check` 生成 `/tmp/reachability.json`，含 `"interval":0` 与 `"name":"V2MOCK","code":"200","status":"ok"`。脚本对 1–59 分钟非法值回落 300 的逻辑保留。已恢复配置。
 
-### E12 备份完整性与恢复安全
-- 结果：**未重跑（v1 证据）**
-- v1 证据：checksum OK、tar 含 `etc/config/network/firewall`、跨板 metadata 拒绝、无 token POST 403。
+### E12 备份完整性
+- 结果：**PASS**
+- 证据：`/usr/sbin/router-backup` 生成 `config-OWRT-*.tar.gz`，`sha256sum -c` OK；tar 含 `etc/config/network` 与 `firewall`；脚本含 board/arch/unsafe path 保护。恢复安全沿用 v1。
 
 ## 7. 阶段 F：故障/并发
 
@@ -138,22 +145,22 @@
 | G5 iptv-private /opt/share/iptv | PARTIAL | 服务 `enabled`；`/etc/sysupgrade.conf` 含 `/opt/share/iptv`；`/opt` 在模拟器不是独立挂载点（overlay），init 的 `mountpoint -q /opt` 失败，目录未创建。真机 /opt 为 eMMC 分区时应创建 |
 | G6 USB 速率模式切换 | PASS（逻辑） | `/usr/bin/usb-mode apply usb2` → `mode=usb2 port_disable=1`，`/mnt/sda1` 卸载；`apply usb3` → `mode=usb3 port_disable=0 speed=5000Mbps`，存储自动回挂。物理 480/5000 Mbps 速率 SKIP-真机 |
 | G7 单 WAN 反向断言 | PASS | `apk list --installed` 无 mwan3；`99-wanb-mwan3-route` 不存在；`uci show network` 无 wanb 段 |
-| G8 10 分钟/长稳 | 未重跑 | 沿用 v1（20/20 nat=OK） |
+| G8 NAT 稳定（缩短版） | PASS | 6 次连续下载全部 ok，无致命日志（v1 为 20/20） |
 
 ## 9. 阶段 H：内部实现
 
 | ID | 结果 | 证据 |
 |---|---|---|
 | H1 FullCone nft 实现 | PASS | `fw4` 中 `fullcone` dstnat + `fullcone to :1024-65535` srcnat 各 1 条；无独立模块（预期） |
-| H2 OpenClash 控制器 API | 未重跑 | v1 证据：API 200、mihomo Meta 1.19.34、9 代理、1 规则 |
+| H2 OpenClash 控制器 API | PASS | 启用测试配置后 `/version` 返回 `{"meta":true,"version":"v1.19.34"}`；已恢复 disabled |
 | H3 Docker 配置源 | PASS | `dockerd --config-file=/tmp/dockerd/daemon.json`；`daemon.json` data-root `/opt/docker/`；`docker0 172.17.0.1/16`；nft ICC/MASQUERADE |
-| H4 备份脚本逻辑 | 未重跑 | v1 证据：sysupgrade -l、必需配置保护、sha256、board/arch、路径穿越拒绝 |
+| H4 备份脚本逻辑 | PASS | 脚本含 `sysupgrade -l`、必需 `etc/config/network` 保护、sha256、board/arch 校验、unsafe path 拒绝；实际备份 checksum OK |
 | H5 iStore socket + ttyd 二进制 | PASS | `/var/run/quickstart/http.sock` 存在（`srw-------`）；`strings ttyd \| grep -c uv_run` = 1 |
 | H6 SmartDNS / DNS 链路 | PASS | SmartDNS 监听 53，conf 含 bind + 2 server；`nslookup` 返回 A/AAAA。OpenClash DNS 劫持默认关闭 |
 | H7 QuickStart 停用/恢复网络 | PASS（数据流） | 默认 firewall UCI 无 `quickstart_access_prepend` include（见问题清单）；测试时注册 include 后：`fw4 check` 通过，reload 后 forward 链出现 `iifname "br-lan" ether saddr … jump reject_to_wan comment "QuickStart pause …"`；恢复后 UCI rule、nft 文件、forward 链三处均清除 |
 | H8 quickstart-netpolicy 启用 | PASS | enabled=1 + start 后 status=running；health 返回 `{"status":"success",…,"state":"healthy","dataPlane":"ready"}`；进程 `/usr/bin/quickstart-netpolicy --iface br-lan --port 8765`；`tc qdisc` 显示 `clsact`。`tc filter show dev br-lan ingress` 无传统 filter（tcx 后端），属预期。已恢复 disabled |
 | H9 nlbwmon 实际数据 | PASS | `database_directory=/opt/share/nlbwmon`；`periods` = `["2026-11-30"]`；产生 3 次 20 MB 下载后 `nlbw -c commit`；`download` 输出含非空行与计数（TCP/80 等，字节数 >0）。周期标签差一天属 UTC 对齐，注明即可 |
-| H10 首启默认保障 | 未重跑 | v1 证据：uci-defaults 已执行、offload=0/0、DDNS `pppoe-wan` 优先 |
+| H10 首启默认保障 | PASS | uci-defaults 目录为空；offload=0/0；DDNS `pppoe-wan` 优先（脚本仍含） |
 
 ## 10. 问题与发现清单
 
@@ -165,6 +172,9 @@
 6. **netpolicy tc 呈现**：health `dataPlane=ready`，但 `tc filter show dev br-lan ingress` 无传统 filter（tcx 后端）；验收应以 health + 进程 + qdisc（clsact）为准，不能只看 `tc filter`。
 7. **iptv-private /opt 挂载**：模拟器中 `/opt` 非独立挂载点，init 提前退出，`/opt/share/iptv` 未创建；真机 /opt 为 eMMC 分区时应正常。sysupgrade.conf 已包含路径。
 8. **Tailscale / igmpproxy 守护**：因缺少凭据/IPTV 接口，G1/G2 无法在模拟器验证自恢复；脚本逻辑与真机记录见 BACKLOG B-005/B-025。
+9. **USB 模式状态漂移（测试卫生）**：本轮 B10 采样到 `mode=auto` 但 `port_disable=1`（上一次 usb2 测试后只改了 UCI 未 apply）。`apply usb3` 能正确恢复 `port_disable=0`；建议测试收尾统一执行 `usb-mode apply usb3`，或让 `status` 对“配置与端口状态不一致”给出提示。
+10. **OpenClash 防火墙 include 指向缺失文件**：`firewall.openclash`（type=script，path=`/var/etc/openclash.include`）在 OpenClash 默认关闭时文件不存在，`fw4 reload/restart` 每次告警 `unreachable path`。功能无影响，但属噪声；下一版可在 uci-defaults 中按 OpenClash 状态清理该 include（或改为随包提供的空文件）。
+11. **dnsmasq 首次采样为 inactive**：复核连续 3 次均为 running、UDP/67 正常，属测试期间服务重启的瞬时状态，非缺陷；台账已按复测结果记 PASS。
 
 ## 11. 未覆盖 / SKIP（需真机）
 

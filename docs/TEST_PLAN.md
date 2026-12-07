@@ -619,8 +619,8 @@ A1 → A2 → A3 → A4 → A5
   R 'uci set firewall.@defaults[0].flow_offloading=0; uci commit firewall; /etc/init.d/firewall restart'
   R 'nft list ruleset | grep -c "flow add"'
   ```
-- 精确预期：reload 后计数 `2`（旧规则未清）；`firewall restart` 后 `0`；恢复 0/0 后仍 `0`。
-- 判定：最后一步非 0 → FAIL。
+- 精确预期（2026-12-07 实测修正）：`flow_offloading=1/1` + `fw4 reload` → `flow add=2`；配置仍为 1 时 `firewall restart` → **仍为 2**（不是 0）；改为 `0/0` + `firewall restart` → `0`；最终 UCI 必须为 `0/0`。
+- 判定：设置为 0/0 并 `firewall restart` 后计数非 0 → FAIL。
 - 结论固化（v1 已修正）：运行时切换 offload 必须 `firewall restart`，`fw4 reload` 不可靠。
 - 证据：`D3_offload.txt`。
 
