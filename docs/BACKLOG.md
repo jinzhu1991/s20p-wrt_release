@@ -334,3 +334,11 @@ USB 控制器   usb@11200000（xhci-mtk）
 - **文件**：`etc/init.d/igmpproxy`、`etc/hotplug.d/iface/95-igmpproxy`、`usr/bin/igmpproxy-guard`、`etc/init.d/igmpproxy-guard`、`etc/uci-defaults/95-igmpproxy-guard-enable`。
 - **仍存边界**：如果 netifd 漏发 ifdown 且接口以同名设备重建，guard 依靠 `l3_device`/接口 uptime/配置 mtime 在 60 秒内修复；极端密集的 ifdown/ifup 仍可能短暂竞态，但不会再形成 6 次 crash loop。
 
+
+---
+
+## B-026 真机配置备份（2026-12-07）
+
+- 新备份：`/opt/share/s20p-backup/sysupgrade-final-20261207-154626.tar.gz`（25.5M，`tar -tzf` 校验通过）。
+- SHA256：`fe4e560fc4eda9ebdc7c20e06c71603f9dbfd97fdf7fb6008140bf5cb6545e0e`。
+- 覆盖本次变更后的 `/etc/config`（含 LinkEase 关闭、igmpproxy/guard、QuickStart 卡片、nlbwmon、reachability 等）；固件文件本体仍在 `wrt_core/files/S20P-WIFI-YES`，随下一版构建进入镜像。
