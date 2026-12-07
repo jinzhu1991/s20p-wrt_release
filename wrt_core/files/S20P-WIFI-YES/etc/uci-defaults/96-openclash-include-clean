@@ -1,0 +1,17 @@
+#!/bin/sh
+# OpenClash keeps a firewall include pointing at /var/etc/openclash.include.
+# When OpenClash is disabled that file does not exist, so every fw4 reload
+# logs "unreachable path". Remove the include only while OpenClash is disabled;
+# enabling OpenClash recreates it.
+[ -f /etc/config/firewall ] || exit 0
+uci -q get firewall.openclash >/dev/null 2>&1 || exit 0
+
+en=$(uci -q get openclash.config.enable 2>/dev/null)
+[ -z "$en" ] && en=$(uci -q get openclash.config.enabled 2>/dev/null)
+if [ "$en" = "1" ] && /etc/init.d/openclash enabled >/dev/null 2>&1; then
+	exit 0
+fi
+
+uci delete firewall.openclash 2>/dev/null
+uci commit firewall
+exit 0

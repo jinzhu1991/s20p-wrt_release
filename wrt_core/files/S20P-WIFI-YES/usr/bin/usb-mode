@@ -58,8 +58,16 @@ usb_speed() {
 	echo unknown
 }
 
+sd_mount() {
+	local m
+	for m in /mnt/sd /mnt/sda1; do
+		mountpoint -q "$m" 2>/dev/null && { echo "$m"; return 0; }
+	done
+	return 1
+}
+
 sd_mounted() {
-	mountpoint -q /mnt/sd 2>/dev/null
+	sd_mount >/dev/null 2>&1
 }
 
 stop_storage() {
@@ -108,10 +116,11 @@ apply_mode() {
 	esac
 
 	# A mode change may disconnect the disk. Unmount it first when mounted.
-	if sd_mounted; then
+	SD_MNT=$(sd_mount 2>/dev/null)
+	if [ -n "$SD_MNT" ]; then
 		stop_storage
-		if ! umount /mnt/sd; then
-			echo "/mnt/sd is busy; stop writers and unmount it first" >&2
+		if ! umount "$SD_MNT"; then
+			echo "$SD_MNT is busy; stop writers and unmount it first" >&2
 			start_storage
 			return 1
 		fi

@@ -5,6 +5,18 @@
 
 var CONF = '/etc/notify.conf';
 
+var FORMATS = [
+	[ 'auto', '自动识别（按 URL）' ],
+	[ 'mattermost', 'Mattermost' ],
+	[ 'slack', 'Slack' ],
+	[ 'discord', 'Discord' ],
+	[ 'feishu', '飞书 / Lark' ],
+	[ 'dingtalk', '钉钉' ],
+	[ 'gotify', 'Gotify' ],
+	[ 'ntfy', 'ntfy' ],
+	[ 'generic', '自定义模板' ]
+];
+
 function parse(text) {
 	var out = {};
 	(text || '').split(/\r?\n/).forEach(function(line) {
@@ -24,11 +36,15 @@ function quote(value) {
 	return "'" + String(value || '').replace(/'/g, "'\\''") + "'";
 }
 
-function build(url, gap, crit) {
+function build(o) {
 	return '# S20P unified notification config (managed by LuCI)\n' +
-		'WEBHOOK_URL=' + quote(url) + '\n' +
-		'GAP=' + (parseInt(gap, 10) || 900) + '\n' +
-		'GAP_CRIT=' + (parseInt(crit, 10) || 3600) + '\n';
+		'WEBHOOK_URL=' + quote(o.url) + '\n' +
+		'WEBHOOK_FORMAT=' + quote(o.format) + '\n' +
+		'WEBHOOK_TEMPLATE=' + quote(o.template) + '\n' +
+		'WEBHOOK_HEADERS=' + quote(o.headers) + '\n' +
+		'WEBHOOK_PROXY=' + quote(o.proxy) + '\n' +
+		'GAP=' + (parseInt(o.gap, 10) || 900) + '\n' +
+		'GAP_CRIT=' + (parseInt(o.crit, 10) || 3600) + '\n';
 }
 
 return view.extend({
@@ -39,17 +55,41 @@ return view.extend({
 	render: function(text) {
 		var cfg = parse(text);
 		var url = E('input', {
-			type: 'text',
-			value: cfg.WEBHOOK_URL || '',
-			placeholder: 'https://mattermost.example/hooks/...',
+			type: 'text', value: cfg.WEBHOOK_URL || '',
+			placeholder: 'https://mattermost.example/hooks/... 或 https://oapi.dingtalk.com/robot/send?access_token=...',
 			style: 'width:100%'
+		});
+		var format = E('select', { class: 'cbi-input-select' },
+			FORMATS.map(function(f) {
+				return E('option', { value: f[0], selected: (cfg.WEBHOOK_FORMAT || 'auto') === f[0] }, f[1]);
+			}));
+		var template = E('textarea', {
+			rows: '3', style: 'width:100%;font-family:monospace',
+			placeholder: '{"chat_id":"123","text":"{message_json}"}'
+		}, cfg.WEBHOOK_TEMPLATE || '');
+		var headers = E('input', {
+			type: 'text', value: cfg.WEBHOOK_HEADERS || '',
+			placeholder: 'Authorization: Bearer xxx;X-Custom: y', style: 'width:100%'
+		});
+		var proxy = E('input', {
+			type: 'text', value: cfg.WEBHOOK_PROXY || '',
+			placeholder: 'http://127.0.0.1:7890（可留空）', style: 'width:100%'
 		});
 		var gap = E('input', { type: 'number', value: cfg.GAP || '900', min: '0', style: 'width:12em' });
 		var crit = E('input', { type: 'number', value: cfg.GAP_CRIT || '3600', min: '0', style: 'width:12em' });
-		var status = E('p', { class: 'cbi-value-description' }, _('WARN/CRIT 会推送到 Mattermost；INFO 只写本地日志。'));
+		var status = E('p', { class: 'cbi-value-description' },
+			_('支持 Mattermost / Slack / Discord / 飞书 / 钉钉 / Gotify / ntfy / 自定义模板。WARN/CRIT 推送，INFO 只写本地日志。'));
 
 		function save() {
-			return fs.write(CONF, build(url.value, gap.value, crit.value), 384);
+			return fs.write(CONF, build({
+				url: url.value,
+				format: format.value,
+				template: (template.value || '').replace(/\r?\n/g, ' '),
+				headers: headers.value,
+				proxy: proxy.value,
+				gap: gap.value,
+				crit: crit.value
+			}), 384);
 		}
 
 		var saveBtn = E('button', { class: 'cbi-button cbi-button-apply' }, _('保存'));
@@ -75,11 +115,32 @@ return view.extend({
 
 		return E('div', { class: 'cbi-map' }, [
 			E('h2', {}, _('通知渠道')),
-			E('div', { class: 'cbi-map-descr' }, _('统一通知由 /usr/bin/notify.sh 处理；失败消息会进入队列，由 cron 每 10 分钟重试。')),
+			E('div', { class: 'cbi-map-descr' },
+				_('统一通知由 /usr/bin/notify.sh 处理；失败消息会进入队列，由 cron 每 10 分钟重试。')),
 			E('div', { class: 'cbi-section' }, [
 				E('div', { class: 'cbi-value' }, [
-					E('label', { class: 'cbi-value-title' }, _('Mattermost Webhook URL')),
+					E('label', { class: 'cbi-value-title' }, _('Webhook URL')),
 					E('div', { class: 'cbi-value-field' }, url)
+				]),
+				E('div', { class: 'cbi-value' }, [
+					E('label', { class: 'cbi-value-title' }, _('格式')),
+					E('div', { class: 'cbi-value-field' }, format)
+				]),
+				E('div', { class: 'cbi-value' }, [
+					E('label', { class: 'cbi-value-title' }, _('自定义模板')),
+					E('div', { class: 'cbi-value-field' }, [ template,
+						E('div', { class: 'cbi-value-description' },
+							_('仅“自定义模板”使用。占位符：{message} {message_json} {level} {tag} {time} {host}')) ])
+				]),
+				E('div', { class: 'cbi-value' }, [
+					E('label', { class: 'cbi-value-title' }, _('额外请求头')),
+					E('div', { class: 'cbi-value-field' }, [ headers,
+						E('div', { class: 'cbi-value-description' },
+							_('可选，多个用英文分号分隔；保存时会自动加引号。')) ])
+				]),
+				E('div', { class: 'cbi-value' }, [
+					E('label', { class: 'cbi-value-title' }, _('代理')),
+					E('div', { class: 'cbi-value-field' }, proxy)
 				]),
 				E('div', { class: 'cbi-value' }, [
 					E('label', { class: 'cbi-value-title' }, _('WARN 防抖（秒）')),

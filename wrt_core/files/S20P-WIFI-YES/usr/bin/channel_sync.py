@@ -20,7 +20,17 @@ import queue
 
 PLAYLIST = '/opt/share/iptv/iptv.template.m3u' if os.path.exists('/opt/share/iptv/iptv.template.m3u') else '/root/iptv.template.m3u'
 POOL_FILE = '/opt/share/iptv/channel_pool.json' if os.path.exists('/opt/share/iptv/channel_pool.json') else '/etc/channel_pool.json'
-_LOG_DIR = '/mnt/sd/logs' if os.path.ismount('/mnt/sd') else '/tmp/logs'
+def _pick_log_dir():
+    for _m in ('/mnt/sd', '/mnt/sda1'):
+        if os.path.ismount(_m):
+            _d = os.path.join(_m, 'logs')
+            try:
+                os.makedirs(_d, exist_ok=True)
+                return _d
+            except OSError:
+                pass
+    return '/tmp/logs'
+_LOG_DIR = _pick_log_dir()
 try:
     os.makedirs(_LOG_DIR, exist_ok=True)
 except Exception:

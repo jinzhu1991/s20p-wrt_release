@@ -73,16 +73,16 @@ else
 fi
 
 # ---- 有 sd 设备但未挂载 -> 自动挂载（USB 重新枚举后设备名会变）----
-if ls /dev/sd? >/dev/null 2>&1 && ! mount | grep -q " /mnt/sd "; then
+if ls /dev/sd? >/dev/null 2>&1 && ! mount | grep -qE " /mnt/(sd|sda1) "; then
     block mount >/dev/null 2>&1
     sleep 2
-    mount | grep -q " /mnt/sd " && log "sd 设备存在但未挂载，已自动 block mount"
+    mount | grep -qE " /mnt/(sd|sda1) " && log "sd 设备存在但未挂载，已自动 block mount"
 fi
 
 # ---- USB 端口卡死自愈：连续 2 次无 sd 设备即复位 xHCI（每轮最多 2 次）----
 # Only do this when /mnt/sd is actually configured; otherwise a router with
 # no USB disk would reset xHCI pointlessly.
-if grep -q "target '/mnt/sd'" /etc/config/fstab 2>/dev/null; then
+if grep -qE "target '(/mnt/sd|/mnt/sda1)'" /etc/config/fstab 2>/dev/null; then
     if ls /dev/sd? >/dev/null 2>&1; then
         NOUSB=0
     else
@@ -295,7 +295,7 @@ if [ "$T" -ge "${NEXTS:-0}" ]; then
     # 基线必须持久化：/tmp 重启即清空，若坏块数 >0 会在每次开机误报 CRIT
     SSD_BASE="$LOGDIR/.ssd_smart"
     [ -f "$SSD_BASE" ] && . "$SSD_BASE"
-    PART=$(awk '$2=="/mnt/sd"{print $1; exit}' /proc/mounts 2>/dev/null)
+    PART=$(awk '$2=="/mnt/sd"||$2=="/mnt/sda1"{print $1; exit}' /proc/mounts 2>/dev/null)
     if [ -x "$SMARTCTL" ] && [ -n "$PART" ] && [ -b "$PART" ]; then
         DISK="/dev/$(basename "$(readlink -f "/sys/class/block/$(basename "$PART")/..")" 2>/dev/null)"
         SM=$("$SMARTCTL" -H -A -d sat "$DISK" 2>/dev/null)

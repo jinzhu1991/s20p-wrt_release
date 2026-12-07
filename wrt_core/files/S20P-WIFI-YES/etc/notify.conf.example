@@ -1,6 +1,35 @@
 # S20P unified notification config.
-# Copy to /etc/notify.conf and fill in your Mattermost incoming webhook URL.
-# notify.sh POSTs {"text":"..."} to this URL for WARN/CRIT messages.
+# Copy to /etc/notify.conf and edit. Values with spaces/;/quotes must be single-quoted.
+# notify.sh sends WARN/CRIT; INFO is only written to the local log.
+#
+# WEBHOOK_FORMAT: auto|mattermost|slack|discord|feishu|dingtalk|gotify|ntfy|generic
+# auto detects by URL (Slack/Discord/Feishu/DingTalk/Gotify/ntfy/Mattermost /hooks/),
+# otherwise falls back to generic {"text":"..."}.
+#
+# Examples:
+#   Mattermost: https://mattermost.example/hooks/xxxxx
+#   Slack:      https://hooks.slack.com/services/xxx/yyy/zzz
+#   Discord:    https://discord.com/api/webhooks/xxx/yyy
+#   Feishu:     https://open.feishu.cn/open-apis/bot/v2/hook/xxxx
+#   DingTalk:   https://oapi.dingtalk.com/robot/send?access_token=xxxx
+#   Gotify:     https://gotify.example/message?token=xxxx
+#   ntfy:       https://ntfy.sh/mytopic
+#   Telegram:   https://api.telegram.org/bot<token>/sendMessage
+#               WEBHOOK_FORMAT='generic'
+#               WEBHOOK_TEMPLATE='{"chat_id":"123","text":"{message_json}"}'
 WEBHOOK_URL=''
+WEBHOOK_FORMAT='auto'
+
+# Only for generic: placeholders {message} {message_json} {level} {tag} {time} {host}
+WEBHOOK_TEMPLATE=''
+
+# Optional extra headers, ';' separated, e.g.
+# WEBHOOK_HEADERS='Authorization: Bearer xxxxx;X-Custom: y'
+WEBHOOK_HEADERS=''
+
+# Optional proxy, e.g. http://127.0.0.1:7890
+WEBHOOK_PROXY=''
+
+# Anti-flood windows (seconds)
 GAP=900
 GAP_CRIT=3600

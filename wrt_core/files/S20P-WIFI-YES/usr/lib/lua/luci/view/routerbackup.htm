@@ -1,5 +1,5 @@
 <%+header%>
-<h2 name="content">定时配置备份</h2>
+<h2 name="content">定时备份</h2>
 
 <% if msg then %>
 <div class="alert-message" style="margin:10px 0;padding:8px 12px;background:#eef6ff;border-left:4px solid #2b7cff;">
@@ -10,20 +10,87 @@
 <form method="post" action="<%=url('admin/system/routerbackup')%>">
 	<input type="hidden" name="action" value="save" />
 	<input type="hidden" name="token" value="<%=token%>" />
+
 	<div class="cbi-section">
-		<h3>备份设置</h3>
+		<h3>定时任务</h3>
 		<div class="cbi-value">
 			<label class="cbi-value-title">启用定时备份</label>
 			<div class="cbi-value-field">
 				<input type="checkbox" name="enabled" value="1" <% if cfg.enabled then %>checked="checked"<% end %> />
-				<div class="cbi-value-description">每天 03:00 执行（/etc/crontabs/root）。新刷机默认关闭，请设置目标盘并启用。</div>
+				<div class="cbi-value-description">关闭后保存会同时移除 /etc/crontabs/root 里的备份任务。</div>
 			</div>
 		</div>
 		<div class="cbi-value">
+			<label class="cbi-value-title">周期</label>
+			<div class="cbi-value-field">
+				<select name="freq">
+					<option value="daily" <% if cfg.freq == "daily" then %>selected="selected"<% end %>>每天</option>
+					<option value="weekly" <% if cfg.freq == "weekly" then %>selected="selected"<% end %>>每周</option>
+					<option value="monthly" <% if cfg.freq == "monthly" then %>selected="selected"<% end %>>每月</option>
+					<option value="custom" <% if cfg.freq == "custom" then %>selected="selected"<% end %>>自定义 cron</option>
+				</select>
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title">时间</label>
+			<div class="cbi-value-field">
+				<input type="number" name="hour" min="0" max="23" value="<%=esc(cfg.hour)%>" style="width:6em" /> 时
+				<input type="number" name="minute" min="0" max="59" value="<%=esc(cfg.minute)%>" style="width:6em" /> 分
+				<div class="cbi-value-description">默认 04:00，避开 03:12 的 safereboot。</div>
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title">每周 / 每月</label>
+			<div class="cbi-value-field">
+				星期 <input type="number" name="weekday" min="0" max="6" value="<%=esc(cfg.weekday)%>" style="width:5em" />（0=周日）
+				日期 <input type="number" name="day" min="1" max="28" value="<%=esc(cfg.day)%>" style="width:5em" /> 日
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title">自定义 cron</label>
+			<div class="cbi-value-field">
+				<input type="text" name="cron" value="<%=esc(cfg.cron)%>" placeholder="30 4 * * *" style="width:100%" />
+				<div class="cbi-value-description">仅“自定义 cron”时使用；5 段，允许数字、*、,、/、-。当前计划：<code><%=esc(cfg.cron_line)%></code></div>
+			</div>
+		</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3>备份内容</h3>
+		<div class="cbi-value">
+			<label class="cbi-value-title">包含</label>
+			<div class="cbi-value-field">
+				<label><input type="checkbox" name="include_config" value="1" <% if cfg.include_config then %>checked="checked"<% end %> /> 系统配置（sysupgrade 清单，含 network/firewall/dhcp 等）</label><br />
+				<label><input type="checkbox" name="include_docker" value="1" <% if cfg.include_docker then %>checked="checked"<% end %> /> Docker 数据（仅卷/配置，排除 overlay2、镜像层、容器运行时）</label><br />
+				<label><input type="checkbox" name="include_opt" value="1" <% if cfg.include_opt then %>checked="checked"<% end %> /> /opt（若同时选 Docker，则自动排除 Docker 目录）</label><br />
+				<label><input type="checkbox" name="include_iptv" value="1" <% if cfg.include_iptv then %>checked="checked"<% end %> /> IPTV 私有数据（/opt/share/iptv）</label>
+				<div class="cbi-value-description">全选会明显增大备份体积；Docker 镜像层不会备份。</div>
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title">自定义路径</label>
+			<div class="cbi-value-field">
+				<textarea name="include_paths" rows="4" style="width:100%;font-family:monospace;" placeholder="/opt/share&#10;/root/scripts"><%=esc(cfg.include_paths)%></textarea>
+				<div class="cbi-value-description">每行一个绝对路径；不支持通配符和路径中的空格。</div>
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title">排除列表</label>
+			<div class="cbi-value-field">
+				<textarea name="exclude" rows="8" style="width:100%;font-family:monospace;"><% for _, e in ipairs(cfg.exclude) do %><%=esc(e)%>
+<% end %></textarea>
+				<div class="cbi-value-description">每行一个路径/通配符（相对 /）；内置排除 OpenClash/SmartDNS 可重新下载的数据。</div>
+			</div>
+		</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3>位置与保留</h3>
+		<div class="cbi-value">
 			<label class="cbi-value-title">目标挂载点</label>
 			<div class="cbi-value-field">
-				<input type="text" name="target" value="<%=esc(cfg.target)%>" placeholder="/mnt/sda1" />
-				<div class="cbi-value-description">U 盘或额外分区的挂载目录；建议填写固定挂载点（如 /mnt/sd），避免误选临时盘。留空则自动选第一个已挂载的 /mnt/*</div>
+				<input type="text" name="target" value="<%=esc(cfg.target)%>" placeholder="/mnt/sd" />
+				<div class="cbi-value-description">留空自动选第一个已挂载的 /mnt/*；建议固定为 /mnt/sd。</div>
 			</div>
 		</div>
 		<div class="cbi-value">
@@ -35,18 +102,11 @@
 		<div class="cbi-value">
 			<label class="cbi-value-title">保留份数</label>
 			<div class="cbi-value-field">
-				<input type="text" name="keep" value="<%=esc(cfg.keep)%>" size="6" />
-			</div>
-		</div>
-		<div class="cbi-value">
-			<label class="cbi-value-title">排除列表</label>
-			<div class="cbi-value-field">
-				<textarea name="exclude" rows="10" style="width:100%;font-family:monospace;"><% for _, e in ipairs(cfg.exclude) do %><%=esc(e)%>
-<% end %></textarea>
-				<div class="cbi-value-description">每行一个路径/通配符（相对 /），排除可重新下载的数据。备份含 DDNS/Wi-Fi 等配置凭据，请妥善保管 U 盘；不包含 Docker 数据目录（如 /opt/docker）。</div>
+				<input type="text" name="keep" value="<%=esc(cfg.keep)%>" size="6" />（1–100）
 			</div>
 		</div>
 	</div>
+
 	<div class="cbi-page-actions">
 		<input class="cbi-button cbi-button-save" type="submit" value="保存" />
 	</div>

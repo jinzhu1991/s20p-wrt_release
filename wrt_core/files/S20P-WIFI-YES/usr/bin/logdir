@@ -1,9 +1,11 @@
 #!/bin/sh
 # 返回可写的日志目录：优先 U 盘 /mnt/sd/logs，否则内存 /tmp/logs，绝不写 eMMC
-if mountpoint -q /mnt/sd 2>/dev/null && [ -w /mnt/sd ]; then
-    d=/mnt/sd/logs
-else
-    d=/tmp/logs
-fi
+d=
+for m in /mnt/sd /mnt/sda1; do
+    if mountpoint -q "$m" 2>/dev/null && [ -w "$m" ]; then
+        mkdir -p "$m/logs" 2>/dev/null && [ -w "$m/logs" ] && { d="$m/logs"; break; }
+    fi
+done
+[ -z "$d" ] && d=/tmp/logs
 mkdir -p "$d" 2>/dev/null
 echo "$d"

@@ -1,25 +1,43 @@
 #!/bin/sh
-# 统一通知与记录链路 v2
+# 统一通知与记录链路 v3
 # 用法:
 #   notify.sh <LEVEL> <TAG> <MESSAGE>   LEVEL: INFO/WARN/CRIT
 #   notify.sh --test [MESSAGE]          发送一条测试通知（绕过防抖）
 #   notify.sh --flush                   重试队列中的失败通知
-# 配置: /etc/notify.conf -> WEBHOOK_URL, GAP, GAP_CRIT
-# 本地记录: USB(/mnt/sd/logs) -> /opt/logs -> /tmp/logs
+#
+# 配置: /etc/notify.conf
+#   WEBHOOK_URL=...                     必填，Webhook 地址
+#   WEBHOOK_FORMAT=auto                 可选：auto|mattermost|slack|discord|feishu|
+#                                       dingtalk|gotify|ntfy|generic
+#   WEBHOOK_TEMPLATE=...                仅 generic：自定义 JSON/文本模板
+#                                       占位符 {message} {message_json} {level}
+#                                       {tag} {time} {host}
+#   WEBHOOK_HEADERS=...                 可选：额外请求头，用 ';' 分隔
+#   WEBHOOK_CONTENT_TYPE=...            可选：覆盖 Content-Type
+#   GAP=900 GAP_CRIT=3600 QUEUE_MAX=50
+#
+# 本地记录: USB(/mnt/sd 或 /mnt/sda1) -> /opt/logs -> /tmp/logs
 # 失败通知进入 notify-queue，由 cron 每 10 分钟重试。
 
 CONF=/etc/notify.conf
 WEBHOOK_URL=
+WEBHOOK_FORMAT=auto
+WEBHOOK_TEMPLATE=
+WEBHOOK_HEADERS=
+WEBHOOK_CONTENT_TYPE=
+WEBHOOK_PROXY=
 GAP=900
 GAP_CRIT=3600
 QUEUE_MAX=50
 [ -f "$CONF" ] && . "$CONF"
 
-# ---- 本地记录目录：三级回退 ----
+# ---- 本地记录目录：优先外置存储，其次 /opt，最后 tmpfs ----
 D=
-if mountpoint -q /mnt/sd 2>/dev/null && [ -w /mnt/sd ]; then
-	mkdir -p /mnt/sd/logs 2>/dev/null && [ -w /mnt/sd/logs ] && D=/mnt/sd/logs
-fi
+for mnt in /mnt/sd /mnt/sda1; do
+	if [ -z "$D" ] && mountpoint -q "$mnt" 2>/dev/null && [ -w "$mnt" ]; then
+		mkdir -p "$mnt/logs" 2>/dev/null && [ -w "$mnt/logs" ] && D="$mnt/logs"
+	fi
+done
 if [ -z "$D" ] && mountpoint -q /opt 2>/dev/null && [ -w /opt ]; then
 	mkdir -p /opt/logs 2>/dev/null && [ -w /opt/logs ] && D=/opt/logs
 fi
@@ -27,19 +45,115 @@ fi
 QUEUE_DIR="$D/notify-queue"
 mkdir -p "$QUEUE_DIR" 2>/dev/null
 
+# Cap the local log (5 MB + one rotated file) so a long-running router
+# cannot fill the USB stick with notification history.
+if [ -f "$D/notify.log" ]; then
+	sz=$(wc -c <"$D/notify.log" 2>/dev/null || echo 0)
+	[ "$sz" -gt 5242880 ] && mv -f "$D/notify.log" "$D/notify.log.1"
+fi
+
 TS=$(date '+%F %T')
+HOSTNAME=$(cat /proc/sys/kernel/hostname 2>/dev/null)
+
+flatten() {
+	printf '%s' "$1" | tr '\r\n\t' '   '
+}
 
 json_escape() {
-	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' ' '
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+sed_repl() {
+	printf '%s' "$1" | sed 's/[&\\|]/\\&/g'
+}
+
+detect_format() {
+	case "$WEBHOOK_URL" in
+		*hooks.slack.com*) echo slack ;;
+		*discord.com/api/webhooks*|*discordapp.com/api/webhooks*) echo discord ;;
+		*open.feishu.cn*|*larksuite.com*) echo feishu ;;
+		*oapi.dingtalk.com*) echo dingtalk ;;
+		*ntfy.sh*|*/ntfy/*) echo ntfy ;;
+		*gotify*|*\/message\?token=*) echo gotify ;;
+		*/hooks/*) echo mattermost ;;
+		*) echo generic ;;
+	esac
+}
+
+build_body() {
+	local msg="$1" esc esc_title tpl fmt
+	esc=$(json_escape "$msg")
+	esc_title=$(json_escape "$LEVEL $TAG")
+	fmt=$WEBHOOK_FORMAT
+	[ -n "$fmt" ] || fmt=auto
+	[ "$fmt" = auto ] && fmt=$(detect_format)
+	FMT=$fmt
+
+	CTYPE=${WEBHOOK_CONTENT_TYPE:-application/json}
+	case "$fmt" in
+		mattermost|slack)
+			BODY=$(printf '{"text":"%s"}' "$esc")
+			;;
+		discord)
+			BODY=$(printf '{"content":"%s"}' "$esc")
+			;;
+		feishu)
+			BODY=$(printf '{"msg_type":"text","content":{"text":"%s"}}' "$esc")
+			;;
+		dingtalk)
+			BODY=$(printf '{"msgtype":"text","text":{"content":"%s"}}' "$esc")
+			;;
+		gotify)
+			BODY=$(printf '{"title":"%s","message":"%s"}' "$esc_title" "$esc")
+			;;
+		ntfy)
+			BODY=$msg
+			CTYPE=${WEBHOOK_CONTENT_TYPE:-text/plain}
+			;;
+		generic|*)
+			tpl=${WEBHOOK_TEMPLATE:-'{"text":"{message_json}"}'}
+			BODY=$(printf '%s' "$tpl" | \
+				sed -e "s|{message_json}|$(sed_repl "$esc")|g" \
+				    -e "s|{message}|$(sed_repl "$msg")|g" \
+				    -e "s|{level}|$(sed_repl "$LEVEL")|g" \
+				    -e "s|{tag}|$(sed_repl "$TAG")|g" \
+				    -e "s|{time}|$(sed_repl "$TS")|g" \
+				    -e "s|{host}|$(sed_repl "$HOSTNAME")|g")
+			;;
+	esac
 }
 
 post_one() {
-	local body
-	body=$(printf '{"text":"%s"}' "$(json_escape "$1")")
-	CODE=$(curl -sS -m 10 -o /tmp/notify.resp.$$ -w '%{http_code}' \
-		-X POST -H 'Content-Type: application/json' -d "$body" "$WEBHOOK_URL" 2>/dev/null)
+	local msg="$1" h
+	msg=$(flatten "$msg")
+	build_body "$msg"
+
+	set -- -sS -m 10 -o /tmp/notify.resp.$$ -w '%{http_code}'
+	if [ -n "$WEBHOOK_HEADERS" ]; then
+		OLDIFS=$IFS
+		IFS=';'
+		for h in $WEBHOOK_HEADERS; do
+			[ -n "$h" ] && set -- "$@" -H "$h"
+		done
+		IFS=$OLDIFS
+	fi
+
+	[ -n "$WEBHOOK_PROXY" ] && set -- "$@" -x "$WEBHOOK_PROXY"
+	CODE=$(curl "$@" -X POST -H "Content-Type: $CTYPE" \
+		--data-binary "$BODY" "$WEBHOOK_URL" 2>/dev/null)
+	RESP=$(head -c 300 /tmp/notify.resp.$$ 2>/dev/null | tr '\r\n' '  ')
 	case "$CODE" in
-		2??) rm -f /tmp/notify.resp.$$; return 0 ;;
+		2??)
+			# Many providers return HTTP 200 with an error body
+			# (DingTalk errcode, Feishu code, Slack ok=false, ...).
+			if printf '%s' "$RESP" | grep -qiE '"errcode"[[:space:]]*:[[:space:]]*[1-9]|"code"[[:space:]]*:[[:space:]]*[1-9]|"ok"[[:space:]]*:[[:space:]]*false|"success"[[:space:]]*:[[:space:]]*false'; then
+				CODE="2xx-body-error"
+				rm -f /tmp/notify.resp.$$
+				return 1
+			fi
+			rm -f /tmp/notify.resp.$$
+			return 0
+			;;
 		*) rm -f /tmp/notify.resp.$$; return 1 ;;
 	esac
 }
@@ -64,9 +178,9 @@ flush_queue() {
 		line=$(cat "$f")
 		if post_one "$line"; then
 			rm -f "$f"
-			echo "$TS [NOTIFY-QUEUE] delivered: $line" >>"$D/notify.log"
+			echo "$TS [NOTIFY-QUEUE] delivered format=$FMT: $line" >>"$D/notify.log"
 		else
-			echo "$TS [NOTIFY-QUEUE] still failing webhook=$CODE" >>"$D/notify.log"
+			echo "$TS [NOTIFY-QUEUE] still failing webhook=$CODE format=$FMT resp=$RESP" >>"$D/notify.log"
 			break
 		fi
 	done
@@ -119,13 +233,13 @@ if [ -z "$WEBHOOK_URL" ]; then
 fi
 
 if post_one "$LINE"; then
-	echo "$TS [NOTIFY-OK] webhook=$CODE tag=$TAG" >>"$D/notify.log"
-	[ "${1:-}" = "--test" ] && echo "notify test: HTTP $CODE"
+	echo "$TS [NOTIFY-OK] webhook=$CODE format=$FMT tag=$TAG" >>"$D/notify.log"
+	[ "${1:-}" = "--test" ] && echo "notify test: HTTP $CODE format=$FMT"
 	# A successful send is a good moment to drain older failures.
 	flush_queue
 else
-	echo "$TS [NOTIFY-FAIL] webhook=$CODE tag=$TAG queued" >>"$D/notify.log"
+	echo "$TS [NOTIFY-FAIL] webhook=$CODE format=$FMT tag=$TAG resp=$RESP queued" >>"$D/notify.log"
 	enqueue_one "$LINE"
-	[ "${1:-}" = "--test" ] && echo "notify test failed: HTTP $CODE" >&2
+	[ "${1:-}" = "--test" ] && echo "notify test failed: HTTP $CODE format=$FMT" >&2
 fi
 exit 0
