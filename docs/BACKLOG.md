@@ -194,8 +194,9 @@ USB 控制器   usb@11200000（xhci-mtk）
   - 停止服务、清理所有 `nlbwmon` 进程和旧 socket 后重启；确认只有一个实例，`/proc/pid/environ` 中有 `TZ=CST-8`。
 - **验证**：`periods` 返回 `["2026-11-30"]`；`download -t 2026-11-30` 返回客户端流量；页面刷新后应能显示。
 - **说明**：周期标签当前是 `2026-11-30` 而不是 `2026-12-01`，是 `nlbwmon` 绝对周期按 UTC 对齐加本地时区造成的；数据仍是当前周期，文件与周期已一致。彻底消除这一天偏差需要修 `nlbwmon` 的 `timing.c`（改为本地午夜对齐）。
-- **重启注意**：`/var` 是 tmpfs，`/var/lib/nlbwmon` 会随重启清空；重启后首次 `commit_interval=1m` 之前页面可能暂时没有数据，1 分钟后自动出现，不是页面再次损坏。
-- **下一版**：用 `wrt_core/files/S20P-WIFI-YES/etc/init.d/nlbwmon` 与 `.../usr/libexec/nlbwmon-action` 覆盖固化；新增 `etc/uci-defaults/94-nlbwmon-defaults` 固化 `commit_interval=1m`、`database_interval=2026-12-01/30`，避免干净刷机回到 24h 默认。
+- **2026-12-07 再次复现**：10:30 重启后 `/var` tmpfs 被清空，nlbwmon 又被 WAN ifup 重启了几次，页面在 10:33 仍为空；10:35 首次提交后恢复。说明只靠 tmpfs + 1m 提交无法保证重启后立即可用。
+- **真机存储迁移**：`nlbw -c commit` 后把 `/var/lib/nlbwmon/.` 复制到 `/opt/share/nlbwmon/`，UCI 改为 `database_directory=/opt/share/nlbwmon`、`commit_interval=10m`；重启 nlbwmon 后 `periods` 和 `download` 正常，数据库在 `/opt`，重启后可直接加载历史。
+- **下一版**：用 `wrt_core/files/S20P-WIFI-YES/etc/init.d/nlbwmon` 与 `.../usr/libexec/nlbwmon-action` 覆盖固化；`etc/uci-defaults/94-nlbwmon-defaults` 创建 `/opt/share/nlbwmon` 并固化 `database_directory=/opt/share/nlbwmon`、`commit_interval=10m`、`database_interval=2026-12-01/30`。
 
 ## B-016 备份/恢复验证（2026-12-04）
 
@@ -255,4 +256,5 @@ USB 控制器   usb@11200000（xhci-mtk）
 - **验证**：上游 aarch64 tarball SHA256 `ef2dd2...` 与 Makefile 一致；在真机用 lo 测试二进制可启动并加载 eBPF/TC（`--enable-traffic`），内核无 BTF 也能运行（自带 BTF）。
 - **构建处理**：`custom_feed.sh` 的包列表加入 `quickstart-netpolicy`，`istore.config` / `compile_base.config` 增加 `CONFIG_PACKAGE_quickstart-netpolicy=y`。保持默认 `enabled=0`，由 QuickStart 在需要 v2 策略时启动；简单“停用网络”继续走 nft 规则。
 - **待办**：下一版刷机后验证 QuickStart 的限速/设备策略页面；若仍报 recovery，再检查 netpolicy 是否被 QuickStart 自动 enable，以及是否需要清掉重复的 legacy `BL_` 防火墙规则。
+- **详细设计**：见 `docs/LAN_CONTROL.md`。
 

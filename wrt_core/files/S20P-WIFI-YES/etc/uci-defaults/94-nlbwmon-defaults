@@ -1,12 +1,13 @@
 #!/bin/sh
-# S20P: keep nlbwmon usable after a clean flash. The package default commit
-# interval is too long, which leaves the LuCI bandwidth monitor without any
-# period/database file until the first commit. /var is tmpfs, so flash wear
-# is not a concern.
+# S20P: keep nlbwmon usable after a clean flash. Persist the database on the
+# eMMC /opt partition so the LuCI bandwidth monitor has history immediately
+# after a reboot; 10m commits keep eMMC writes small.
 [ -f /etc/config/nlbwmon ] || exit 0
-uci -q set nlbwmon.@nlbwmon[0].commit_interval='1m'
+mkdir -p /opt/share/nlbwmon
+chmod 750 /opt/share/nlbwmon
+uci -q set nlbwmon.@nlbwmon[0].commit_interval='10m'
 uci -q set nlbwmon.@nlbwmon[0].refresh_interval='30s'
-uci -q set nlbwmon.@nlbwmon[0].database_directory='/var/lib/nlbwmon'
+uci -q set nlbwmon.@nlbwmon[0].database_directory='/opt/share/nlbwmon'
 uci -q set nlbwmon.@nlbwmon[0].database_interval='2026-12-01/30'
 uci -q set nlbwmon.@nlbwmon[0].database_generations='10'
 uci -q set nlbwmon.@nlbwmon[0].database_limit='10000'
