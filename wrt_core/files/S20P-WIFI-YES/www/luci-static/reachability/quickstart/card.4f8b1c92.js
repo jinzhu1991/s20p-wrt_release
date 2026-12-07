@@ -268,6 +268,7 @@ export default defineComponent({
 				? '已关闭'
 				: (intervalSeconds / 60).toFixed(1).replace(/\.0$/, '') + ' 分钟';
 			const age = checkedAt ? Math.max(0, Math.floor(Date.now() / 1000) - checkedAt) : 0;
+			const checking = refreshing.value || (intervalSeconds > 0 && (!sites.length || age > intervalSeconds + 30));
 			const stale = !sites.length || (intervalSeconds > 0 && age > intervalSeconds + 30) || refreshing.value;
 			const okCount = sites.filter(function(site) { return site.status === 'ok'; }).length;
 			const warnCount = sites.filter(function(site) { return site.status === 'warn'; }).length;
@@ -296,9 +297,9 @@ export default defineComponent({
 				h('div', { class: 'header-actions' }, [
 					h('button', { class: 'edit-btn', onClick: manualRefresh, disabled: refreshing.value }, refreshing.value ? '刷新中…' : '刷新'),
 					h('button', { class: 'edit-btn', onClick: openEditor, disabled: saving.value }, '编辑站点'),
-					h('span', { class: 'pill' + (stale ? ' warn' : (failCount ? ' fail' : '')) }, [
+					h('span', { class: 'pill' + (checking ? ' warn' : (failCount ? ' fail' : '')) }, [
 						h('span', { class: 'dot' }),
-						stale ? '检测中' : (okCount + '/' + total + ' 可达')
+						checking ? '检测中' : (intervalSeconds <= 0 && !sites.length ? '未检测' : (okCount + '/' + total + ' 可达'))
 					])
 				])
 			]);
@@ -334,7 +335,7 @@ export default defineComponent({
 			});
 
 			const body = nodes.length ? nodes : [
-				h('div', { class: 'empty' }, stale ? '正在检测站点可达性…' : '暂无结果')
+				h('div', { class: 'empty' }, checking ? '正在检测站点可达性…' : (intervalSeconds <= 0 ? '自动刷新已关闭，点击“刷新”检测' : '暂无结果'))
 			];
 
 			const editor = editing.value ? h('div', { class: 'editor' }, [

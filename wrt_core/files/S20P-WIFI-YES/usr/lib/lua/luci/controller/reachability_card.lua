@@ -189,9 +189,8 @@ function summary()
 	local checked = raw and tonumber(raw:match('"checkedAt":(%d+)')) or 0
 	local now = os.time()
 
-	if checked == 0 then
-		trigger()
-	elseif interval() > 0 and now - checked > interval() then
+	local current_interval = interval()
+	if current_interval > 0 and (checked == 0 or now - checked > current_interval) then
 		trigger()
 	end
 
