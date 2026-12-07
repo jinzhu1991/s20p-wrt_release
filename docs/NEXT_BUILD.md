@@ -1,0 +1,218 @@
+# S20P 下一版固件梳理（v1.0.2 稳定版）
+
+更新时间：2026-12-07
+当前真机：ImmortalWRT SNAPSHOT `r0-2800922`，内核 `6.18.60`
+当前仓库：`d5d3cb8`，v1.0.1 之后的修复尚未构建
+
+## 1. 结论
+
+下一版建议定位为 **v1.0.2 稳定收口版**：
+
+- 上游固定到已验证的 `2800922`，不再追 HEAD。
+- 把 QuickStart、Tailscale、可达性、nlbwmon、igmpproxy、LinkEase 关闭等已有改动真正带进镜像。
+- 把目前只存在于真机 `/usr/bin`、`/www`、`/root` 的 IPTV/守护脚本补进构建。
+- 先不加入 USB 2.0/3.0 切换等新功能；那是 v1.1 的范围。
+- 先保证“干净刷机 + 保留配置升级”都不会丢 IPTV、定时任务和守护脚本。
+
+## 2. P0：不解决不能构建/刷机
+
+### P0-1 上游 pin 还没有真正生效
+
+现状：
+
+- `compilecfg/S20P-WIFI-YES.ini` 没有 `COMMIT_HASH`。
+- `pre_clone_action.sh` 只把 `COMMIT_HASH` 写进缓存指纹，不 checkout。
+- `repo.sh` 虽然有 checkout，但浅克隆可能没有目标 commit。
+- 当前真机是 `2800922`，仓库构建树 HEAD 是 `f916023`，远端已到 `3f9c8f9`。
+
+修改：
+
+- `COMMIT_HASH=28009224876232b35ce495aca19c4cc61f50072c`
+- `EXPECTED_KERNEL=6.18`
+- `pre_clone_action.sh`：clone 后 `fetch --depth 1 origin <commit>`，checkout，`repo_flag` 写实际 HEAD。
+- `repo.sh`：pinned 时 fetch/checkout，不再先 reset/pull 到 HEAD。
+- `detect_upstream_changes.sh`：把 `wrt_core/files/**` 也纳入指纹，否则卡片/脚本改动不会触发 Upstream Watch 构建。
+
+### P0-2 构建覆盖层有旧文件残留
+
+`owrt/files` 是 gitignore 目录，`build.sh` 只做 `cp -a`，不清理。当前还留着：
+
+```text
+owrt/files/etc/hotplug.d/iface/99-wanb-mwan3-route
+```
+
+下一版会把这个已撤销的双 WAN 脚本带进镜像。
+
+修改：
+
+- 复制前 `rm -rf "$BUILD_DIR/files"`。
+- `update.sh clean_up` 也清一次，防止其他入口复用旧目录。
+- 构建后检查 rootfs 不含 `99-wanb-mwan3-route`、`mwan3-pre`。
+
+### P0-3 IPTV/守护脚本不在固件里
+
+以下文件目前只在真机 overlay，`sysupgrade` 不会恢复，干净刷机后全部丢失：
+
+```text
+/usr/bin/iptvguard.sh
+/usr/bin/netguard.sh
+/usr/bin/notify.sh
+/usr/bin/ts-route-fix
+/usr/bin/channel_sync.py
+/usr/bin/epg_update.sh
+/usr/bin/iptvcheck.sh
+/usr/bin/logdir
+/usr/bin/safereboot.sh
+/etc/init.d/ysp-live
+/www/iptv/iptv.m3u
+```
+
+影响：
+
+- IPTV 源地址不会自动对齐 udpxy。
+- WAN/OpenClash/USB 异常没有 netguard 兜底。
+- EPG/频道同步/每日检查 cron 会报“command not found”。
+- M3U 入口 404。
+- ysp-live 的 5 个央视频道失效。
+
+修改：
+
+- 把上述脚本加入 `wrt_core/files/S20P-WIFI-YES/` 对应路径。
+- 增加默认 `/etc/crontabs/root` 和 `/etc/rc.local`（只放必要任务）。
+- `ysp-live` init 增加 `[ -f /opt/ysp/src/ysp-live.py ] || exit 0`，避免源码缺失时 crash loop。
+- 构建增加 `CONFIG_PACKAGE_python3=y`（ysp-live、channel_sync、epg_update 需要）和 `CONFIG_PACKAGE_smartmontools=y`（netguard 的 SSD 健康检查需要）。
+
+### P0-4 IPTV 模板/池子不能提交到公开仓库
+
+`/root/iptv.template.m3u` 和 `/etc/channel_pool.json` 含大量 `migutoken`、`wsSecret`、`msisdn`、会话 ID 等敏感参数。仓库是 **public**，不能直接复制。
+
+修改：
+
+- 私有数据迁到 `/opt/share/iptv/`：
+  - `/opt/share/iptv/iptv.template.m3u`
+  - `/opt/share/iptv/channel_pool.json`
+- 修改脚本路径：
+  - `channel_sync.py`：`PLAYLIST`、`POOL_FILE`
+  - `epg_update.sh`：`TPL`
+  - `/www/iptv/iptv.m3u`：`TEMPLATE`
+- 真机用兼容软链过渡：
+  - `/root/iptv.template.m3u -> /opt/share/iptv/iptv.template.m3u`
+  - `/etc/channel_pool.json -> /opt/share/iptv/channel_pool.json`
+- 仓库只放脚本和一个无 token 的占位模板，不放开源播放列表。
+- `/opt` 是独立 ext4 分区，sysupgrade 不会清空；但重刷分区/换盘前要单独备份 `/opt/share/iptv`。
+
+### P0-5 sysupgrade 备份清单被覆盖
+
+`target_fixes.sh` 的 `add_backup_info_to_sysupgrade()` 目前直接覆盖 `/etc/sysupgrade.conf`，只留：
+
+```text
+/etc/AdGuardHome.yaml
+/etc/easytier
+/etc/lucky/
+```
+
+真机实际还需要：
+
+```text
+/etc/ddns
+/etc/iptv-channels.txt
+/etc/hotplug.d/iface
+/etc/notify.conf
+/etc/channel_pool.json
+/opt/share/iptv
+```
+
+修改：
+
+- 改为 append + 去重，不覆盖已有条目。
+- `/etc/notify.conf` 含 webhook，只进备份，不进镜像；镜像放 `notify.conf.example`。
+- `/www/iptv/iptv.m3u` 是固件文件，不需要备份；模板/池子走 `/opt`。
+
+### P0-6 文档仍是双 WAN/mwan3
+
+需要同步：
+
+- `README.md`：移除 mwan3 + syncdial、wanb 路由说明。
+- `BUILD_CHECKLIST.md`：移除 mwan3 包检查、wan/wanb 验收。
+- `docs/FLASH_GUIDE.md`：删除/标记双 WAN 章节，更新备份路径和 v1.0.2。
+- `docs/TEST_EXECUTION.md`、`docs/VALIDATION.md`：在顶部标注“mwan3/wanb 测试为 2026-12-05 前历史记录”。
+- `docs/BACKLOG.md`：关闭 B-003、B-004、B-008、B-009、B-018、B-019、B-024；B-001 延后。
+
+## 3. P1：建议一起做
+
+1. **taskplan status**：加 `EXTRA_COMMANDS="status"` + `EXTRA_HELP`，让 `/etc/init.d/taskplan status` 返回 `running/disabled`。
+2. **FastNet**：`fastnet`/`luci-app-fastnet` 不在当前构建，依赖 `linkease-app-entry`。要么继续 iStore/APK 安装，要么加外部 APK 源预装；不建议为了它重新启用 LinkEase 服务。
+3. **WAN 暴露面**：保留配置升级会保留 8025/18065/3200/6881-6999/6000/41641/500；干净刷机不会自动生成。需要决定是否加一个默认 firewall uci-defaults，或只写文档。
+4. **ysp-live**：`/opt/ysp` 持久化，补 init + python3；如果 `/opt` 被清空，服务应安静退出，不 crash loop。
+5. **备份任务**：`backup.main.enabled=0`，当前只有手动备份。决定是否改为每天 03:00 自动备份到 `/opt/backup` 或 `/mnt/sd`。
+6. **nlbwmon 周期**：`database_interval=2026-12-01/30` 是固定日期，跨月/跨年可能显示奇怪；可改回 `1` 或动态月份，但先观察，不是刷机阻塞项。
+7. **DDNS warning**：provider 实际成功，warning 来自本地 DNS 旧记录；可延长 check interval，非阻塞。
+8. **smartdns / hd-idle / lucky**：保留包但默认 disabled，文档写清楚，避免误判为故障。
+
+## 4. P2：下一版再做
+
+- **B-001 USB 2.0/3.0 切换**：需要 sysfs/控制器 unbind 实验，风险高，建议 v1.1 单独做。
+- **B-003 IPTV hotplug/ts-route-fix**：现在由 `igmpproxy-guard` + `tailscale-route-guard` + `iptvguard` 覆盖，可关闭为“已被替代”。
+- **Tailscale accept_routes**：如果确实使用 peer 子网（192.168.5.0/24、10.0.1.0/24），保持 `accept_routes=1`；否则可关。
+- **nlbwmon 周期标签**：需要改 timing.c 或接受 UTC 偏差。
+- **每日 03:12 重启**：保留 `safereboot.sh` 则更安全；不需要就移除 cron。
+
+## 5. 构建步骤
+
+```bash
+# 1. 本地静态检查
+./build.sh S20P-WIFI-YES config_preview
+./build.sh S20P-WIFI-YES debug
+
+# 2. 检查 .config
+grep -E 'COMMIT_HASH|EXPECTED_KERNEL' wrt_core/compilecfg/S20P-WIFI-YES.ini
+grep -E 'CONFIG_PACKAGE_(quickstart|quickstart-netpolicy|tailscale|nlbwmon|igmpproxy|python3|smartmontools|curl|ca-bundle)' owrt/.config
+
+# 3. 检查覆盖层没有旧文件
+find owrt/files -name '*wanb*' -o -name '*mwan3*'
+
+# 4. 云编译（只 Build，不 Release）
+#    Actions → Build WRT → S20P-WIFI-YES
+```
+
+产物检查：
+
+- 镜像名含 `supergateway_s20p`
+- manifest 含 `quickstart`、`quickstart-netpolicy`、`tailscale`、`nlbwmon`、`igmpproxy`、`python3`、`smartmontools`
+- rootfs 含新增脚本、`/www/iptv/iptv.m3u`、`/etc/init.d/ysp-live`
+- rootfs 不含 `99-wanb-mwan3-route`
+- `/etc/sysupgrade.conf` 含 P0-5 条目
+- `repo_flag` / 构建日志显示实际 checkout `2800922`
+
+## 6. 真机验证
+
+刷机前：
+
+- 新备份：`/opt/share/s20p-backup/sysupgrade-final-20261207-154626.tar.gz`
+- 额外备份 `/opt/share/iptv`、`/opt/ysp`、`/etc/notify.conf`、`/etc/openclash`、Docker 数据。
+
+刷机后：
+
+```text
+基础       WAN/LAN/DNS/NTP/LuCI/SSH
+单 WAN     只有 pppoe-wan 默认路由，无 mwan3
+IPTV       pppoe-iptv 有 IP；udpxy 拉流 200；igmpproxy + guard running
+守护       iptvguard/netguard/tailscale-route-guard/igmpproxy-guard running
+QuickStart 三张卡：fastnet（如已装）、reachability、tailscale
+Tailscale  100.99.99.1 可达；table 52 路由存在
+Docker     dockerd running，data-root /opt/docker
+存储       /mnt/sd、/opt 挂载正常；USB 无新 offline
+nlbwmon    periods 有当前周期
+定时任务   crontab 含 iptvguard/netguard/channel_sync/epg_update/iptvcheck
+ysp-live   8767 监听，5 个频道可拉流（/opt/ysp 存在时）
+WAN 端口   8897 不再放行；3200/6881-6999 按需保留
+```
+
+## 7. 需要确认
+
+1. 下一版是否按 **v1.0.2 稳定版**，USB 切换延后？
+2. IPTV 模板/池子是否按 `/opt/share/iptv` 私有持久化，脚本进固件？
+3. FastNet 继续 iStore 安装，还是尝试预装外部 APK？
+4. 每日 03:12 `safereboot` 保留还是关闭？
+5. WAN `500/udp` IPSec 是否仍需要？
+6. 干净刷机是否需要默认生成 8025/18065/3200/6881-6999/6000/41641 规则？
