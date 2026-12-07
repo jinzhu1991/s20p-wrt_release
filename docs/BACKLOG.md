@@ -271,6 +271,6 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 - QuickStart 只面向 LAN（`br-lan`），没有 `tailscale0` 采样器；`network.tailscale` 被识别但显示“流量采样暂不可用”是能力边界，不是 Tailscale 故障。
 - 现有 `luci-app-tailscale-community` 已显示节点、在线状态、直连/中继和累计 RX/TX；新增只读页面 `VPN → Tailscale 流量`，复用 `ubus tailscale get_status`，每 3 秒按累计值差值显示实时速率。
-- 文件：`www/luci-static/resources/view/tailscale-traffic.js`、`usr/share/luci/menu.d/luci-app-tailscale-traffic.json`；另加 QuickStart 首页磁贴 `usr/share/quickstart/cards.d/tailscale.json`、`www/luci-static/tailscale/quickstart/card.a17d4c63.js`、`usr/lib/lua/luci/controller/tailscale_card.lua`（数据接口 `/cgi-bin/luci/admin/services/tailscale/card/summary`）。
+- 文件：`www/luci-static/resources/view/tailscale-traffic.js`、`usr/share/luci/menu.d/luci-app-tailscale-traffic.json`；另加 QuickStart 首页磁贴 `usr/share/quickstart/cards.d/tailscale.json`、`www/luci-static/tailscale/quickstart/card.5c9e1b84.js`、`usr/lib/lua/luci/controller/tailscale_card.lua`（数据接口 `/cgi-bin/luci/admin/services/tailscale/card/summary`）。
 - 实测 nlbwmon 添加 `100.64.0.0/10` 也看不到本机 Tailscale 流量（TUN/本地输出不经 forward），已回退，不使用 nlbwmon 统计 Tailscale。详见 `docs/TAILSCALE_TRAFFIC.md`。
 
