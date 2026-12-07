@@ -506,6 +506,37 @@ fix_compile_coremark() {
 }
 
 
+
+fix_tailscale_cleanup() {
+    # Official tailscale init unconditionally runs "tailscaled --cleanup" in
+    # start_service. Calling start while running then clears tailscale0/table 52
+    # and breaks return TCP (BACKLOG B-005). Keep the S20P guard.
+    local init="$BUILD_DIR/feeds/packages/net/tailscale/files/tailscale.init"
+
+    [ -f "$init" ] || return 0
+    if grep -q 'S20P: skip cleanup' "$init"; then
+        echo "tailscale init already carries the S20P cleanup guard"
+        return 0
+    fi
+
+    python3 - "$init" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+old = "  /usr/sbin/tailscaled --cleanup\n"
+new = ("  # S20P: skip cleanup while running (see BACKLOG B-005)\n"
+       "  if ! pidof tailscaled >/dev/null 2>&1; then\n"
+       "    /usr/sbin/tailscaled --cleanup\n"
+       "  fi\n")
+if old not in s:
+    print("WARNING: tailscale cleanup line not found; init unchanged")
+    sys.exit(0)
+p.write_text(s.replace(old, new, 1))
+print("patched tailscale cleanup guard")
+PY
+}
+
 update_ddns_scripts() {
     # ddns-scripts is a file-only package (no PKG_SOURCE), so the 2.8.7
     # update must replace its files/ tree, not just the version string.

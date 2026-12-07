@@ -151,6 +151,9 @@ owrt/files/etc/hotplug.d/iface/99-wanb-mwan3-route
 - **备份 v2（2026-12-07）**：支持每天/每周/每月/自定义 cron（默认 04:00，避开 03:12 safereboot），内容可选 config/Docker/opt/IPTV/自定义路径，保留份数、位置、排除；增加 1GB 空间检查、`/var/run/router-backup.lock` 锁与 stale 锁恢复；safereboot 检测到备份锁会等待/放弃重启。LuCI 页面已接入。
 - **通知 v3（2026-12-07）**：支持 Mattermost/Slack/Discord/飞书/钉钉/Gotify/ntfy/自定义模板，自定义 Header/代理；2xx + 错误体（errcode/code/ok=false）判失败并入队；`notify.log` 5MB 轮转。LuCI 页面已接入。
 - **P0（2026-12-07）**：ttyd 冷启动/WAN 抖动由 `/etc/hotplug.d/iface/99-ttyd` 自动重启；QuickStart 防火墙 include 预注册；OpenClash include 缺失文件清理；`logdir/channel_sync/netguard/usb-mode/safereboot` 识别 `/mnt/sda1`。
+- **Tailscale 切官方 feed（2026-12-08）**：从 custom_feed 移除 `tailscale`，使用官方 feed **1.104.6**；`target_fixes.sh` 的 `fix_tailscale_cleanup` 给官方 init 补回 B-005 的 cleanup 保护。`luci-app-tailscale-community` 继续使用。
+- **feed 固定（2026-12-08）**：`wrt_core/feeds.lock` 固定官方 feed commit；`wrt_core/custom_feed.lock` 固定 custom feed 各仓库 commit；`pin_feeds` 在 `feeds update` 前写入 `^commit`，`pin_repo_to_commit` 在 clone 后 checkout 指定 commit。
+- **frp 暂不切官方（2026-12-08）**：真机使用 `/var/etc/frps.ini` 旧 INI 配置（8025/6000/9080/token），官方 0.71.1 只读 UCI/TOML；直接切会丢配置。保留 custom frp 0.70.1，迁移任务见 BACKLOG。
 - 真机 USB 备份：`/mnt/sd/s20p-backup-20261207/`（pre/post-migration、openclash、docker、sysupgrade、SHA256SUMS）。
 
 ## 3. P1：建议一起做

@@ -29,6 +29,30 @@ supports_ucode_luci_themes() {
 }
 
 
+
+pin_repo_to_commit() {
+    # Pin a freshly cloned custom-feed repo to the commit in custom_feed.lock.
+    # Clone is shallow; fetch the exact commit when needed. A pin failure is a
+    # warning (build continues at branch HEAD) so one stale mirror cannot block.
+    local dir="$1"
+    local label="$2"
+    local sha current
+
+    [ -f "$BASE_PATH/custom_feed.lock" ] || return 0
+    sha=$(awk -F'|' -v l="$label" '$1==l{print $2; exit}' "$BASE_PATH/custom_feed.lock" 2>/dev/null)
+    [ -n "$sha" ] || return 0
+
+    current=$(git -C "$dir" rev-parse HEAD 2>/dev/null)
+    [ "$current" = "$sha" ] && return 0
+
+    if git -C "$dir" fetch --depth 1 origin "$sha" >/dev/null 2>&1 &&
+       git -C "$dir" checkout --detach "$sha" >/dev/null 2>&1; then
+        echo "已固定 $label -> $sha"
+    else
+        echo "警告：无法将 $label 固定到 $sha，继续使用分支 HEAD" >&2
+    fi
+}
+
 sync_sparse_packages_to_feed_dir() {
     local repo_url="$1"
     local repo_branch="$2"
@@ -57,6 +81,8 @@ sync_sparse_packages_to_feed_dir() {
         rm -rf "$tmp_dir"
         return 1
     fi
+
+    pin_repo_to_commit "$tmp_dir" "$repo_label"
 
     if ! git_retry -C "$tmp_dir" sparse-checkout set "${packages[@]}"; then
         echo "错误：配置 $repo_label 稀疏检出目录失败" >&2
@@ -107,6 +133,8 @@ sync_repo_root_package_to_feed_dir() {
         rm -rf "$tmp_dir"
         return 1
     fi
+
+    pin_repo_to_commit "$tmp_dir" "$repo_label"
 
     if [ ! -f "$tmp_dir/Makefile" ]; then
         echo "错误：$repo_label 仓库根目录缺少 OpenWrt 软件包 Makefile" >&2
@@ -566,7 +594,7 @@ install_custom_feed() {
         lucky luci-app-lucky luci-app-openclash luci-app-homeproxy luci-app-amlogic \
         oaf open-app-filter luci-app-oaf easytier luci-app-easytier \
         cups luci-app-cupsd \
-        tailscale luci-app-tailscale ddnsto luci-app-ddnsto nps frp \
+        ddnsto luci-app-ddnsto nps frp \
         luci-app-taskplan \
         luci-app-autoreboot
     )

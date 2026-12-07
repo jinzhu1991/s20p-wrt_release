@@ -132,6 +132,7 @@ stage_pre_install_source_fixes() {
     update_lucky
     update_smartdns
     update_ddns_scripts
+    fix_tailscale_cleanup
     # 2026-12-05: 多拨/多 WAN 方案撤销，默认不再集成 mwan3。
     # 仅未来从 USB 接移动 PoE 时，再按需恢复本函数与 deconfig 中的 mwan3 包。
     # update_mwan3_fw4

@@ -1,0 +1,9 @@
+# Pinned official feed commits (repo|commit).
+# Generated from bin/targets/.../feeds.buildinfo at the v1.1 candidate build.
+# pin_feeds (wrt_core/modules/feeds.sh) appends ^<commit> to feeds.conf.
+packages|7a34fbb3596b47fd6d6438263f2d3d578c8f5c7c
+luci|c5bcd28b0049a01e564a379053c7fe5150e1b066
+routing|47047b160635faa7592786dea52dc5f10a9c3498
+telephony|d4acbe7fd8daa13aac70a886a67bed4a4434fad8
+openwrt_bandix|e9173f102306a447764b65a2a621bccd524c8c00
+luci_app_bandix|108369b8da05f01296a3ed0210a2ab60809712e5

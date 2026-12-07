@@ -1,0 +1,16 @@
+# Pinned custom-feed commits (label|commit|repo|branch).
+# custom_feed.sh checks this file after each clone and checks out the commit
+# before sparse-checkout, so a build does not silently follow branch HEAD.
+VIKINGYFY/packages (selected)|ddc1e05b2b243ecb27a46b5cb3a6384d97749ae6|VIKINGYFY/packages|main
+sbwml/luci-theme-argon|4b8b7849551c558ec905c40b0ebb864641c9fa32|sbwml/luci-theme-argon|openwrt-25.12
+eamonxg/luci-theme-aurora|298dbcc74ddf820923a51285fb0826d429e5d7ca|eamonxg/luci-theme-aurora|master
+eamonxg/luci-app-aurora-config|a5299ce0144859f47683ec3bc40805bf616f534f|eamonxg/luci-app-aurora-config|master
+kenzok8/small-package|543c55d681d301bb083191ba0391e406b6d5893a|kenzok8/small-package|main
+linkease/istore|a97ace34f2da358a015b094d326bba2697697f2e|linkease/istore|main
+4IceG/luci-app-mini-diskmanager|4b2b7332896063ef888f34da2187c3cc6f366037|4IceG/luci-app-mini-diskmanager|main
+sbwml/luci-app-mosdns|a8a6caffe04167dbb17407a63463eb4ce7243873|sbwml/luci-app-mosdns|v5
+Openwrt-Passwall/openwrt-passwall|74103b6b1f790a7afa64f8bf4bcd0a4030e4df0e|Openwrt-Passwall/openwrt-passwall|main
+nikkinikki-org/OpenWrt-nikki|aaf46bf02a9ab2b5a8ab3fcaa5f84c99e56585bf|nikkinikki-org/OpenWrt-nikki|main
+dqsq2e2/luci-app-zTC1Control|5634a39e1d2f09623d5ba6cdadafb83d614a2e7b|dqsq2e2/luci-app-zTC1Control|main
+kenzok8/openwrt-daede|d41cccd1e0978ae73e6b1b2a398097185de33227|kenzok8/openwrt-daede|main
+kenzok8/wall|3141e84716e6456407ece145fb22e723d3719a7a|kenzok8/wall|main

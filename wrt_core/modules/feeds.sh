@@ -47,6 +47,29 @@ PY
     echo "已从运行时 APK 仓库排除仅用于编译的 feeds：custom_feed openwrt_bandix luci_app_bandix"
 }
 
+
+pin_feeds() {
+    # Append ^<commit> to official feed lines from wrt_core/feeds.lock.
+    # This must run after the feed list is assembled and before feeds update.
+    local lock="$BASE_PATH/feeds.lock"
+    local feeds_path name sha
+
+    [ -f "$lock" ] || return 0
+    feeds_path=$(get_feeds_path)
+
+    while IFS='|' read -r name sha; do
+        case "$name" in
+            ''|'#'*) continue ;;
+        esac
+        [ -n "$sha" ] || continue
+        if grep -qE "^src-git[[:space:]]+$name[[:space:]]" "$feeds_path"; then
+            sed -i -E "s#^(src-git[[:space:]]+$name[[:space:]]+[^[:space:]]+)(\^[0-9a-f]+)?#\1^$sha#" "$feeds_path"
+        fi
+    done <"$lock"
+
+    echo "已按 feeds.lock 固定官方 feed commit"
+}
+
 update_feeds() {
     local FEEDS_PATH
     FEEDS_PATH=$(get_feeds_path)
@@ -64,6 +87,7 @@ update_feeds() {
     append_feed_if_missing "$FEEDS_PATH" "openwrt_bandix" "src-git openwrt_bandix https://github.com/timsaya/openwrt-bandix.git;main"
     append_feed_if_missing "$FEEDS_PATH" "luci_app_bandix" "src-git luci_app_bandix https://github.com/timsaya/luci-app-bandix.git;main"
     exclude_build_only_apk_feeds
+    pin_feeds
 
     if [ ! -f "$BUILD_DIR/include/bpf.mk" ]; then
         touch "$BUILD_DIR/include/bpf.mk"
