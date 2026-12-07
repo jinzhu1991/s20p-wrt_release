@@ -1,0 +1,17 @@
+{
+	"luci-app-notify": {
+		"description": "S20P notification channel",
+		"read": {
+			"file": {
+				"/etc/notify.conf": [ "read" ],
+				"/usr/bin/notify.sh": [ "exec" ]
+			}
+		},
+		"write": {
+			"file": {
+				"/etc/notify.conf": [ "write" ],
+				"/usr/bin/notify.sh": [ "exec" ]
+			}
+		}
+	}
+}
