@@ -710,6 +710,22 @@ A1 → A2 → A3 → A4 → A5
 - 测试后恢复：`R 'uci set ttyd.@ttyd[0].enable=0; uci commit ttyd; /etc/init.d/ttyd stop'`。
 - 证据：`E2_ttyd.png` + `E2_ttyd_frames.txt` + `E2_ttyd_logdiff.txt`。
 
+#### E2b ttyd 冷启动自启（2026-12-07 新增发现）
+
+- 前置：E2 已通过；`uci set ttyd.@ttyd[0].enable=1; uci commit ttyd`。
+- 步骤：
+  ```sh
+  R 'ls -l /etc/rc.d/S99ttyd; /etc/init.d/ttyd enabled && echo init_enabled'
+  # 冷启动（kill QEMU，重建用同一 eMMC，不手工 start）
+  R 'sleep 60; /etc/init.d/ttyd status; ss -ltn | grep 7681 || echo NO_7681'
+  R 'logread | grep -i ttyd | tail -10'
+  ```
+- 精确预期：S99 链接存在；冷启动后 ttyd 自动 running、7681 LISTEN，无需手工 `/etc/init.d/ttyd start`。
+- 实测（v1.0.2，2026-12-07）：S99 链接存在、UCI enable=1，但冷启动后 inactive、无 7681；手工 start 后正常 running。疑为 S99 阶段 `br-lan` 未就绪导致 `-i br-lan` 绑定失败。
+- 判定：冷启动后未自动监听 → **FAIL**（真问题，非模拟器限制）。
+- 修复方向（主会话处理）：init 增加 `procd_set_param respawn 3600 5 0`，或在 `start_service` 前等待 `br-lan` up（`ubus wait_for network.interface.lan`），或改用 `-i 0.0.0.0` 由防火墙限制。
+- 证据：`E2b_ttyd_boot.txt`。
+
 ### E3 Docker 完整链路
 
 - 步骤：
