@@ -43,15 +43,11 @@ const CSS = `
 .qs-ts-card .pill { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border: 1px solid var(--ts-line); border-radius: 999px; background: var(--ts-soft); color: var(--ts-muted); font-size: 11px; white-space: nowrap; }
 .qs-ts-card .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ts-good); box-shadow: 0 0 0 3px var(--ts-good-soft); }
 .qs-ts-card .pill.offline .dot { background: var(--ts-warn); box-shadow: 0 0 0 3px var(--ts-warn-soft); }
-.qs-ts-card .hero { position: relative; display: grid; grid-template-columns: 330px minmax(0, 1fr); align-items: stretch; gap: 0; padding: 9px 11px 11px; border: 1px solid var(--ts-line); border-radius: 10px; background: var(--ts-soft); overflow: hidden; }
+.qs-ts-card .hero { position: relative; display: grid; grid-template-columns: 300px minmax(0, 1fr); align-items: stretch; gap: 0; padding: 9px 11px 11px; border: 1px solid var(--ts-line); border-radius: 10px; background: var(--ts-soft); overflow: hidden; }
 .qs-ts-card .hero-left { display: flex; align-items: center; min-width: 0; }
-.qs-ts-card .hero-online { display: flex; align-items: center; gap: 8px; min-width: 112px; padding-right: 14px; }
-.qs-ts-card .ring { position: relative; flex: none; width: 42px; height: 42px; display: grid; place-items: center; }
-.qs-ts-card .ring svg { position: absolute; inset: 0; width: 42px; height: 42px; transform: rotate(-90deg); }
-.qs-ts-card .ring strong { position: relative; color: var(--ts-accent); font-size: 17px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
-.qs-ts-card .online-copy { display: flex; flex-direction: column; gap: 1px; }
-.qs-ts-card .online-copy span { color: var(--ts-muted); font-size: 9px; letter-spacing: .05em; text-transform: uppercase; }
-.qs-ts-card .online-copy b { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.qs-ts-card .hero-online { display: flex; align-items: baseline; gap: 6px; min-width: 92px; padding-right: 14px; }
+.qs-ts-card .hero-online strong { color: var(--ts-accent); font-size: 25px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.qs-ts-card .hero-online span { color: var(--ts-muted); font-size: 10px; }
 .qs-ts-card .hero-metric { display: flex; flex-direction: column; gap: 1px; min-width: 92px; padding: 0 14px; border-left: 1px solid var(--ts-line); }
 .qs-ts-card .hero-metric span { color: var(--ts-muted); font-size: 9px; letter-spacing: .05em; text-transform: uppercase; }
 .qs-ts-card .hero-metric strong { font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -69,10 +65,8 @@ const CSS = `
 .qs-ts-card .spark-state { display: flex; align-items: center; gap: 5px; margin-left: auto; }
 .qs-ts-card .spark-state i { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--ts-good); }
 .qs-ts-card .spark-state.idle i { background: var(--ts-warn); }
-.qs-ts-card .hero-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(127,127,127,.12); }
-.qs-ts-card .hero-bar span { display: block; height: 100%; min-width: 3px; border-radius: 0 2px 2px 0; background: var(--ts-accent); }
-.qs-ts-card .peers { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 175px)); justify-content: center; grid-auto-rows: 86px; gap: 7px; min-height: 0; overflow: hidden; }
-.qs-ts-card .peer { display: flex; flex-direction: column; justify-content: flex-start; gap: 2px; min-width: 0; height: 86px; padding: 8px 9px; border: 1px solid var(--ts-line); border-radius: 8px; background: var(--ts-soft); }
+.qs-ts-card .peers { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 175px)); justify-content: center; grid-auto-rows: 104px; gap: 7px; min-height: 0; overflow: hidden; }
+.qs-ts-card .peer { display: flex; flex-direction: column; justify-content: flex-start; gap: 2px; min-width: 0; height: 104px; padding: 8px 9px; border: 1px solid var(--ts-line); border-radius: 8px; background: var(--ts-soft); }
 .qs-ts-card .peer.offline { opacity: .58; }
 .qs-ts-card .peer-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .qs-ts-card .peer-top strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
@@ -80,6 +74,8 @@ const CSS = `
 .qs-ts-card .peer-top .path.direct { color: var(--ts-good); }
 .qs-ts-card .peer-top .path.relay { color: var(--ts-warn); }
 .qs-ts-card .peer-ip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ts-muted); font-size: 10px; }
+.qs-ts-card .peer-spark { height: 20px; margin: 2px 0 1px; }
+.qs-ts-card .peer-spark svg { display: block; width: 100%; height: 20px; overflow: visible; }
 .qs-ts-card .peer-rates { display: flex; gap: 8px; margin-top: auto; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .qs-ts-card .peer-rates .down { color: var(--ts-accent); }
 .qs-ts-card .peer-rates .up { color: var(--ts-good); }
@@ -96,14 +92,12 @@ const CSS = `
 .qs-ts-card.summary { grid-template-columns: minmax(0, 1fr); padding: 8px 10px; gap: 6px; }
 .qs-ts-card.summary .rail { display: none; }
 .qs-ts-card.summary .hero { grid-template-columns: minmax(0, 1fr); padding: 7px 9px 9px; }
-.qs-ts-card.summary .ring { width: 36px; height: 36px; }
-.qs-ts-card.summary .ring svg { width: 36px; height: 36px; }
-.qs-ts-card.summary .ring strong { font-size: 15px; }
 .qs-ts-card.summary .hero-metric { min-width: 74px; padding: 0 10px; }
 .qs-ts-card.summary .hero-metric strong { font-size: 12px; }
 .qs-ts-card.summary .spark { display: none; }
 .qs-ts-card.summary .peers { grid-auto-rows: 72px; max-width: 420px; }
 .qs-ts-card.summary .peer { height: 72px; padding: 7px 9px; }
+.qs-ts-card.summary .peer-spark { display: none; }
 .qs-ts-card.summary .insight { display: none; }
 @container (max-width: 760px) {
 	.qs-ts-card .hero { grid-template-columns: minmax(0, 1fr); }
@@ -147,13 +141,16 @@ function connectionText(peer) {
 	return link.indexOf(':') >= 0 ? '直连' : '中继';
 }
 
-function sparkline(history, key, color) {
+function sparkline(history, key, color, height) {
 	const values = history.length ? history : [{ rx: 0, tx: 0 }, { rx: 0, tx: 0 }];
 	const max = Math.max.apply(null, values.map(function(item) { return item[key] || 0; }).concat([ 1 ]));
 	const last = Math.max(values.length - 1, 1);
+	const hgt = height || 32;
+	const top = 2;
+	const bottom = hgt - 2;
 	const points = values.map(function(item, index) {
 		const x = (index / last) * 120;
-		const y = 30 - ((item[key] || 0) / max) * 26;
+		const y = bottom - ((item[key] || 0) / max) * (bottom - top);
 		return x.toFixed(1) + ',' + y.toFixed(1);
 	}).join(' ');
 
@@ -177,7 +174,7 @@ export default defineComponent({
 
 	setup(props) {
 		const context = props.context;
-		const data = ref({ peers: [], online: 0, total: 0, ipv4: '', history: [] });
+		const data = ref({ peers: [], online: 0, total: 0, ipv4: '', history: [], peerHistory: {} });
 		const previous = {};
 		const sparkWidth = ref(360);
 		const sparkEl = ref(null);
@@ -192,6 +189,7 @@ export default defineComponent({
 				const now = Date.now();
 				const elapsed = Math.max((now - previousAt) / 1000, 0.001);
 				const history = (data.value.history || []).slice();
+				const peerHistory = data.value.peerHistory || {};
 				let rxTotal = 0;
 				let txTotal = 0;
 
@@ -204,6 +202,12 @@ export default defineComponent({
 					peer.txRate = old.tx === undefined ? 0 : Math.max((tx - old.tx) / elapsed, 0);
 					peer.cumulative = formatBytes(rx) + ' ↓ / ' + formatBytes(tx) + ' ↑';
 					previous[peer.id] = { rx: rx, tx: tx };
+
+					const samples = peerHistory[peer.id] || (peerHistory[peer.id] = []);
+					samples.push({ rx: peer.rxRate, tx: peer.txRate });
+					while (samples.length > 60)
+						samples.shift();
+					peer.history = samples;
 
 					if (peer.online) {
 						rxTotal += peer.rxRate;
@@ -223,7 +227,8 @@ export default defineComponent({
 					ipv4: result.ipv4 || '',
 					domain: result.domain_name || '',
 					status: result.status || 'unknown',
-					history: history
+					history: history,
+					peerHistory: peerHistory
 				};
 			} catch (e) {
 				// Keep the last good snapshot while the service is restarting.
@@ -271,9 +276,6 @@ export default defineComponent({
 			const cumulativeRx = onlinePeers.reduce(function(sum, peer) { return sum + (Number(peer.rx) || 0); }, 0);
 			const cumulativeTx = onlinePeers.reduce(function(sum, peer) { return sum + (Number(peer.tx) || 0); }, 0);
 			const idle = rxTotal + txTotal <= 0;
-			const ratio = current.total ? Math.max(3, Math.round((current.online / current.total) * 100)) : 0;
-			const ringRadius = 18;
-			const ringLength = 2 * Math.PI * ringRadius;
 			const history = current.history || [];
 			const sampleCount = Math.max(2, Math.min(history.length || 2, Math.round((sparkWidth.value || 360) / 8)));
 			const visibleHistory = history.slice(-sampleCount);
@@ -312,17 +314,8 @@ export default defineComponent({
 			const hero = h('div', { class: 'hero' }, [
 				h('div', { class: 'hero-left' }, [
 					h('div', { class: 'hero-online' }, [
-						h('div', { class: 'ring' }, [
-							h('svg', { viewBox: '0 0 42 42' }, [
-								h('circle', { cx: '21', cy: '21', r: ringRadius, fill: 'none', stroke: 'rgba(127,127,127,.18)', 'stroke-width': '4' }),
-								h('circle', { cx: '21', cy: '21', r: ringRadius, fill: 'none', stroke: 'var(--ts-accent)', 'stroke-width': '4', 'stroke-linecap': 'round', 'stroke-dasharray': ringLength.toFixed(2), 'stroke-dashoffset': (ringLength * (1 - ratio / 100)).toFixed(2) })
-							]),
-							h('strong', {}, String(current.online || 0))
-						]),
-						h('div', { class: 'online-copy' }, [
-							h('span', {}, '在线节点'),
-							h('b', {}, '/ ' + (current.total || 0))
-						])
+						h('strong', {}, String(current.online || 0)),
+						h('span', {}, '/ ' + (current.total || 0) + ' 在线')
 					]),
 					h('div', { class: 'hero-metric down' + (rxTotal > 0 ? '' : ' idle') }, [
 						h('span', {}, '下载'),
@@ -354,9 +347,6 @@ export default defineComponent({
 							h('span', {}, idle ? '空闲' : '传输中')
 						])
 					])
-				]),
-				h('div', { class: 'hero-bar' }, [
-					h('span', { style: 'width:' + ratio + '%' })
 				])
 			]);
 
@@ -369,6 +359,12 @@ export default defineComponent({
 						h('span', { class: 'path ' + ((peer.link || '').indexOf(':') >= 0 ? 'direct' : 'relay') }, connectionText(peer))
 					]),
 					h('div', { class: 'peer-ip' }, peer.ip || ''),
+					h('div', { class: 'peer-spark' }, [
+						h('svg', { viewBox: '0 0 120 24', preserveAspectRatio: 'none' }, [
+							sparkline(peer.history || [], 'rx', 'var(--ts-accent)', 24),
+							sparkline(peer.history || [], 'tx', 'var(--ts-good)', 24)
+						])
+					]),
 					peer.online
 						? h('div', { class: 'peer-rates' }, [
 							h('span', { class: idlePeer ? 'zero' : 'down' }, '↓' + formatRate(peer.rxRate)),
