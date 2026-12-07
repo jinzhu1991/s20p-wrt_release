@@ -34,7 +34,7 @@ HTTP 4xx/5xx   受限（琥珀色）
 ```text
 /usr/bin/reachability-check                         探测脚本，写 /tmp/reachability.json
 /usr/lib/lua/luci/controller/reachability_card.lua  LuCI 数据接口
-/www/luci-static/reachability/quickstart/card.4f8b1c92.js  磁贴前端
+/www/luci-static/reachability/quickstart/card.2b7d9e64.js  磁贴前端
 /usr/share/quickstart/cards.d/reachability.json      磁贴清单
 ```
 

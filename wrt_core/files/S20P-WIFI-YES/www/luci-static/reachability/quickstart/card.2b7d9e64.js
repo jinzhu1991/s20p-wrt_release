@@ -127,6 +127,8 @@ export default defineComponent({
 		const saving = ref(false);
 		const editorError = ref('');
 		const draftInterval = ref(5);
+		const editorVersion = ref(0);
+		const intervalInput = ref(null);
 		const refreshing = ref(false);
 		let timer = null;
 
@@ -151,6 +153,7 @@ export default defineComponent({
 					return { name: site.name || '', url: site.url || '', short: site.short || '' };
 				});
 				draftInterval.value = Math.max(0, Math.round((Number(result.interval) || 300) / 60));
+				editorVersion.value++;
 				editing.value = true;
 			} catch (e) {
 				editorError.value = '读取站点列表失败';
@@ -183,7 +186,7 @@ export default defineComponent({
 			const invalid = sites.some(function(site) {
 				return !site.name || !/^https?:\/\//.test(site.url);
 			});
-			const minutes = Number(draftInterval.value);
+			const minutes = Number(intervalInput.value ? intervalInput.value.value : draftInterval.value);
 
 			if (!sites.length || invalid) {
 				editorError.value = '每个站点需要名称和 http(s) 地址';
@@ -228,6 +231,7 @@ export default defineComponent({
 					return { name: site.name || '', url: site.url || '', short: site.short || '' };
 				});
 				draftInterval.value = Math.max(0, Math.round((Number(result.interval) || 300) / 60));
+				editorVersion.value++;
 				await load();
 			} catch (e) {
 				editorError.value = '恢复默认失败';
@@ -365,10 +369,9 @@ export default defineComponent({
 						min: '0',
 						max: '10080',
 						step: '1',
-						value: String(draftInterval.value),
-						onInput: function(event) {
-							draftInterval.value = event.target.value === '' ? 0 : Number(event.target.value);
-						}
+						key: editorVersion.value,
+						defaultValue: String(draftInterval.value),
+						ref: function(el) { intervalInput.value = el; }
 					}),
 					h('span', {}, '分钟 · 0 = 关闭自动刷新')
 				]),
