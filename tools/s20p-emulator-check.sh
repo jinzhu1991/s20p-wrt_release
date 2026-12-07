@@ -68,8 +68,8 @@ check "nlbwmon-periods" "/usr/libexec/nlbwmon-action periods" 'periods'
 check "quickstart-cards" "ls /usr/share/quickstart/cards.d" 'reachability|tailscale'
 check "igmpproxy-guard" "/etc/init.d/igmpproxy-guard status 2>&1 | head -1" 'running'
 check "tailscale-guard" "/etc/init.d/tailscale-route-guard status 2>&1 | head -1" 'running'
-check "no-crash-loop" "logread | grep -c 'crash loop'" '^0$'
-check "no-usb-offline" "dmesg | grep -c 'device offline'" '^0$'
+check "no-crash-loop" "logread | grep -c 'crash loop' || true" '^0$'
+check "no-usb-offline" "dmesg | grep -c 'device offline' || true" '^0$'
 
 echo
 echo "PASS=$PASS FAIL=$FAIL"

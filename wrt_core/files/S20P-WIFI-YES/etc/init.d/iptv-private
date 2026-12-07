@@ -4,6 +4,8 @@
 # baked into the public firmware image or the public git repository.
 START=99
 STOP=10
+EXTRA_COMMANDS="status"
+EXTRA_HELP="	status	Show whether IPTV private data migration is enabled"
 
 PRIVATE_DIR=/opt/share/iptv
 TEMPLATE=$PRIVATE_DIR/iptv.template.m3u
@@ -27,4 +29,12 @@ start() {
 	[ -f "$POOL" ] && ln -sf "$POOL" /etc/channel_pool.json
 
 	chmod 600 "$TEMPLATE" "$POOL" 2>/dev/null
+}
+
+status() {
+	if /etc/init.d/iptv-private enabled >/dev/null 2>&1; then
+		echo "enabled"
+	else
+		echo "disabled"
+	fi
 }

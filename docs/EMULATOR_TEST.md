@@ -72,3 +72,15 @@ PASS 全部；FAIL=0
 - 没有真实 Wi-Fi 射频、WED/HNAT、USB 供电/线材问题。
 - QEMU slirp 的公网行为与真实 PPPoE 不同，FullCone/多源测试不完整。
 - 这些仍需真机验收；模拟器通过不等于真机通过。
+## 最终结果（2026-12-07）
+
+- 本地产物：`immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin`（218M）
+- SHA256：`92297dc6e973853a1e752a8469539ad40553469a8ee5913f9a489a37b021e00b`
+- 模拟器冷启动后等待 S99 守护自动 running，再跑冒烟：`PASS=47 FAIL=0`
+- 额外验证：
+  - LuCI `系统 → USB 速率`、`系统 → 通知渠道` 均为 HTTP 200
+  - reachability/tailscale card summary 均为 HTTP 200
+  - `/cgi-bin/luci/istore/home/v1/cards/` 返回 `plugin.reachability`、`plugin.tailscale`
+  - `/etc/init.d/usb-mode status` 输出 `mode=usb3 port_disable=0 speed=5000Mbps`
+  - `/etc/init.d/iptv-private status` 输出 `enabled`
+- 已知模拟器限制：guest `reboot -f` 后可能挂住，需要重启 QEMU 进程冷启动；这属于模拟器限制，不影响固件冷启动验收。

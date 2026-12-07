@@ -2,7 +2,13 @@
 # S20P: apply the persisted USB speed mode at boot.
 START=99
 STOP=10
+EXTRA_COMMANDS="status"
+EXTRA_HELP="	status	Show USB mode (delegates to /usr/bin/usb-mode status)"
 
 start() {
 	[ -x /usr/bin/usb-mode ] && /usr/bin/usb-mode apply
+}
+
+status() {
+	[ -x /usr/bin/usb-mode ] && /usr/bin/usb-mode status
 }
