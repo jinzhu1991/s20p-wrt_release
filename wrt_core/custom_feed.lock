@@ -2,9 +2,6 @@
 # custom_feed.sh checks this file after each clone and checks out the commit
 # before sparse-checkout, so a build does not silently follow branch HEAD.
 VIKINGYFY/packages (selected)|ddc1e05b2b243ecb27a46b5cb3a6384d97749ae6|VIKINGYFY/packages|main
-sbwml/luci-theme-argon|4b8b7849551c558ec905c40b0ebb864641c9fa32|sbwml/luci-theme-argon|openwrt-25.12
-eamonxg/luci-theme-aurora|298dbcc74ddf820923a51285fb0826d429e5d7ca|eamonxg/luci-theme-aurora|master
-eamonxg/luci-app-aurora-config|a5299ce0144859f47683ec3bc40805bf616f534f|eamonxg/luci-app-aurora-config|master
 kenzok8/small-package|543c55d681d301bb083191ba0391e406b6d5893a|kenzok8/small-package|main
 linkease/istore|a97ace34f2da358a015b094d326bba2697697f2e|linkease/istore|main
 4IceG/luci-app-mini-diskmanager|4b2b7332896063ef888f34da2187c3cc6f366037|4IceG/luci-app-mini-diskmanager|main
