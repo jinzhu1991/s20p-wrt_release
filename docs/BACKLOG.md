@@ -258,3 +258,19 @@ USB 控制器   usb@11200000（xhci-mtk）
 - **待办**：下一版刷机后验证 QuickStart 的限速/设备策略页面；若仍报 recovery，再检查 netpolicy 是否被 QuickStart 自动 enable，以及是否需要清掉重复的 legacy `BL_` 防火墙规则。
 - **详细设计**：见 `docs/LAN_CONTROL.md`。
 
+---
+
+## B-021 上游选择：不切官方 LTS/stable（2026-12-07）
+
+- 官方 `openwrt/openwrt` master 与 `immortalwrt/immortalwrt` master 均无 S20P 设备支持（`02_network` 无 `s20p`，DTS 无对应设备）；24.10 已在 2026-09 后 EOL，25.12 官方稳定版也没有 S20P。
+- 当前 `VIKINGYFY/immortalwrt@owrt` 支持 `supergateway,s20p`，但它是多平台自用分支、内核 6.18、跟随 HEAD，不是 S20P 专项 release。
+- S20P 专项社区方案：`chasey-dev/immortalwrt-mt798x-rebase@25.12`（`clx,s20p`，内核 6.12），`LucxXxifer/clx-s20p-firmware` 基于它做固定上游和 U-Boot GPT 修复；切换属于换基座，需要完整备份/U-Boot 救援和硬件验收。
+- **决策**：短期不切树；先固定当前已验证的上游 commit、冻结功能、按发布节奏升级。中期如做 v2，再单独评估 chasey-dev 25.12 / clx-s20p 方案。详见 `docs/UPSTREAM.md`。
+
+## B-022 Tailscale 节点与实时流量（2026-12-07）
+
+- QuickStart 只面向 LAN（`br-lan`），没有 `tailscale0` 采样器；`network.tailscale` 被识别但显示“流量采样暂不可用”是能力边界，不是 Tailscale 故障。
+- 现有 `luci-app-tailscale-community` 已显示节点、在线状态、直连/中继和累计 RX/TX；新增只读页面 `VPN → Tailscale 流量`，复用 `ubus tailscale get_status`，每 3 秒按累计值差值显示实时速率。
+- 文件：`www/luci-static/resources/view/tailscale-traffic.js`、`usr/share/luci/menu.d/luci-app-tailscale-traffic.json`；依赖现有 Tailscale ACL，不新增守护进程/eBPF。
+- 实测 nlbwmon 添加 `100.64.0.0/10` 也看不到本机 Tailscale 流量（TUN/本地输出不经 forward），已回退，不使用 nlbwmon 统计 Tailscale。详见 `docs/TAILSCALE_TRAFFIC.md`。
+

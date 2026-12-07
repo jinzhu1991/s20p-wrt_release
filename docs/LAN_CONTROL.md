@@ -302,7 +302,17 @@ uci show quickstart-netpolicy
 tc filter show dev br-lan ingress
 ```
 
-## 7. 已知边界
+## 7. Tailscale 为什么不在这套设备台账里
+
+QuickStart 只面向 LAN（`br-lan`）设备，没有 `tailscale0` 采样器。Tailscale 节点和实时流量使用独立页面：
+
+```text
+VPN → Tailscale 流量
+```
+
+实现与限制见 `docs/TAILSCALE_TRAFFIC.md`。不要为了把 Tailscale 塞进 QuickStart 而改它的闭源后端。
+
+## 8. 已知边界
 
 1. **任务恢复**：应用策略时重启，任务会 `recovery_required`；重新点一次即可。不要手工改 `/etc/quickstart/task-transactions-v1.json`。
 2. **周期标签**：nlbwmon 的 `2026-11-30`/`2026-12-01` 偏差是上游 `timing.c` 的 UTC 对齐问题；要彻底修需要给 nlbwmon 打本地午夜对齐补丁。
