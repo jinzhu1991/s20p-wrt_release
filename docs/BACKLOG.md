@@ -305,7 +305,7 @@ USB 控制器   usb@11200000（xhci-mtk）
   - `linkease_app_entry.main.enabled=0`，服务 stop + disable，进程和 `19290` 监听均消失。
   - `firewall.linkease.enabled=0`，`fw4` reload 后 WAN 链不再有 `dport 8897`。
   - 新增 `etc/uci-defaults/96-disable-linkease`，下一版首次启动自动执行；保留包本身，避免 iStore 依赖问题。
-- 当前 WAN 入站保留：`8025/tcp`、`18065/tcp`、`3200/tcp`、`6881-6999/tcp+udp`、`6000/udp`、`41641/udp`、`500/udp`。
+- 当前 WAN 入站保留：`8025/tcp`、`18065/tcp`、`3200/tcp`、`6881-6999/tcp+udp`、`6000/udp`、`41641/udp`、`500/udp`（ISAKMP 在 `accept_to_lan` 链，仍生效）。
 - `8767`（ysp-live）、`6800/6972`（aria2 RPC/BT）、`7681`（ttyd）、`7890`（OpenClash）、`22/80` 当前没有 WAN 放行，保持。
 
 ---
@@ -329,6 +329,7 @@ USB 控制器   usb@11200000（xhci-mtk）
   - ifdown：进程停止；再次 ifup：正常启动。
   - 手动 stop 后 guard 自动 start；连续运行不重复重启。
   - 模拟“配置比进程新”：guard 重启一次，之后稳定，无 churn。
+  - 通过 udpxy 拉流 CCTV-1（`239.109.205.118:8880`）6 秒收到 6.1MB，HTTP 200，组播链路正常。
   - 当前 `igmpproxy` 和 `igmpproxy-guard` 均 running，无新的 crash loop。
 - **文件**：`etc/init.d/igmpproxy`、`etc/hotplug.d/iface/95-igmpproxy`、`usr/bin/igmpproxy-guard`、`etc/init.d/igmpproxy-guard`、`etc/uci-defaults/95-igmpproxy-guard-enable`。
 - **仍存边界**：如果 netifd 漏发 ifdown 且接口以同名设备重建，guard 依靠 `l3_device`/接口 uptime/配置 mtime 在 60 秒内修复；极端密集的 ifdown/ifup 仍可能短暂竞态，但不会再形成 6 次 crash loop。
