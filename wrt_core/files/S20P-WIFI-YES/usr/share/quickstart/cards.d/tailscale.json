@@ -4,8 +4,8 @@
 	"title": "Tailscale 流量",
 	"glyph": "network",
 	"abi": "quickstart-card-v1",
-	"version": "1.1.0",
-	"entry": "/luci-static/tailscale/quickstart/card.4d8a2f61.js",
+	"version": "1.3.0",
+	"entry": "/luci-static/tailscale/quickstart/card.6e2f8a91.js",
 	"apiBase": "/cgi-bin/luci/admin/services/tailscale/card",
 	"forms": {
 		"standard": {
