@@ -1,0 +1,15 @@
+#!/bin/sh
+# S20P: keep exactly one igmpproxy instance in sync with the IPTV PPPoE.
+case "$INTERFACE" in
+	iptv) ;;
+	*) exit 0 ;;
+esac
+
+case "$ACTION" in
+	ifup)
+		[ -n "$(pidof igmpproxy)" ] || /etc/init.d/igmpproxy start >/dev/null 2>&1
+		;;
+	ifdown)
+		/etc/init.d/igmpproxy stop >/dev/null 2>&1
+		;;
+esac

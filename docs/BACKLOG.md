@@ -142,7 +142,9 @@ USB 控制器   usb@11200000（xhci-mtk）
 - 日志 `No interfaces found for source 10.114.170.80`，procd `crash loop 6 crashes`。
 - 2026-12-04 17:xx 真机已修：upstream `iptv`、zone `iptv`，初始 altnet `10.114.0.0/16`；igmpproxy running，配置为 `phyint pppoe-iptv upstream`，udpxy 200。
 - 2026-12-05 随访：IPTV 组播源实际为 `113.136.x.x`，日志报 `source address ... not in any valid net`；真机 altnet 增加 `113.136.0.0/16`，重启后运行正常。
-- 下一版：用 `etc/uci-defaults/92-igmpproxy-upstream` 固化 `10.114.0.0/16` + `113.136.0.0/16`。
+- **2026-12-07 复发**：10:44 出现 `procd: Instance igmpproxy::instance1 in a crash loop 6 crashes`；手动启动后稳定。根因是 init 里的 `procd_add_interface_trigger "interface.*" ... reload`：IPTV 接口事件会反复 stop/start，旧实例尚未释放 MC-Router API，新实例报 `Address in use`，procd 6 次后判定 crash loop。
+- **修复**：移除 init 的逐接口 reload 触发器；`/etc/hotplug.d/iface/95-igmpproxy` 改为 ifup 时仅在未运行时 start、ifdown 时 stop；`procd_set_param respawn 3600 5 0`。真机验证：重复 ifup 不重启（PID 不变），ifdown 停止，ifup 重新启动；当前 running。
+- 下一版：用 `etc/uci-defaults/92-igmpproxy-upstream` 固化 altnet，并带入新的 init/hotplug 覆盖文件。
 
 ## B-009 taskplan 初始化脚本 status 缺失
 
@@ -284,4 +286,20 @@ USB 控制器   usb@11200000（xhci-mtk）
 - 文件：`www/luci-static/reachability/quickstart/card.2b7d9e64.js`、`usr/share/quickstart/cards.d/reachability.json`、`usr/lib/lua/luci/controller/reachability_card.lua`、`usr/bin/reachability-check`。
 - 支持磁贴内“编辑站点”：最多 20 个，保存到 `/etc/config/reachability`，可恢复默认；URL 限 http(s)。右上角“刷新”可立即探测；自动间隔可自由填写 0～10080 分钟，0 表示关闭。
 - 详见 `docs/REACHABILITY.md`。
+
+---
+
+## B-024 WAN 暴露面复核（2026-12-07）
+
+- 当前 WAN 允许的入站端口：
+  - `8025/tcp` FRP
+  - `18065/tcp` FRP 隧道
+  - `8897/tcp` linkease
+  - `3200/tcp` fastnet
+  - `6881-6999/tcp+udp` aria2/BT
+  - `6000/udp` FRP P2P
+  - `41641/udp` Tailscale
+  - `500/udp` IPSec
+- FRP、Tailscale、IPSec 属于明确需要；**8897、3200、6881-6999 需要确认是否真的要从公网访问**。如果不是，下一版关闭，减少攻击面。
+- `8767`（ysp-live）、`6800/6972`（aria2 RPC/BT）、`7681`（ttyd）、`7890`（OpenClash）、`22/80` 当前没有 WAN 放行，保持。
 
