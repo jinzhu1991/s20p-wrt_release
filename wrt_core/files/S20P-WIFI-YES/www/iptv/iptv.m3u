@@ -1,0 +1,12 @@
+#!/bin/sh
+# 动态 M3U：根据访问者 Host 自动替换 IP
+TEMPLATE=/opt/share/iptv/iptv.template.m3u
+HOST="${HTTP_HOST%%:*}"
+[ -z "$HOST" ] && HOST="${SERVER_ADDR:-192.168.100.1}"
+echo "Content-Type: audio/x-mpegurl; charset=utf-8"
+echo "Cache-Control: no-cache"
+echo ""
+[ -f "$TEMPLATE" ] || { echo "#ERROR: template missing"; exit 0; }
+sed -e "s|http://[^/\"]*:4022/|http://${HOST}:4022/|g" \
+-e "s|http://[^/\"]*:8767/|http://${HOST}:8767/|g" \
+-e "s|http://[^/\"]*/iptv/epg.xml|http://${HOST}/iptv/epg.xml|g" "$TEMPLATE"

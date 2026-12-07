@@ -1,0 +1,23 @@
+#!/bin/sh /etc/rc.common
+# ysp-live v9.6.1 央视频直播代理（原生 Python，无需 Docker）
+START=99
+STOP=10
+USE_PROCD=1
+PROG=/opt/ysp/src/ysp-live.py
+DATA=/opt/ysp/data
+
+start_service() {
+	[ -f "$PROG" ] || {
+		logger -t ysp-live "missing $PROG; service not started"
+		return 0
+	}
+	mkdir -p "$DATA"
+	procd_open_instance
+	procd_set_param command /usr/bin/python3 "$PROG" 8767 --data-dir "$DATA"
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_set_param limits core="unlimited"
+	procd_set_param file "$DATA"
+	procd_close_instance
+}

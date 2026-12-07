@@ -118,6 +118,13 @@ for model in "${MODELS[@]}"; do
         legacy_hash_files+=("$patch_file")
     done < <(find wrt_core/patches -type f -print | sort)
 
+    # QuickStart cards, LuCI views, init scripts and uci-defaults live in the
+    # machine overlay; changes there must invalidate the Upstream Watch cache.
+    while IFS= read -r overlay_file; do
+        hash_files+=("$overlay_file")
+        legacy_hash_files+=("$overlay_file")
+    done < <(find wrt_core/files -type f -print | sort)
+
     config_hash=$(calculate_git_hash "$SOURCE_COMMIT" "${hash_files[@]}")
     fingerprint=$(printf '%s\n%s\n%s\n%s\n' "$repo_url" "$repo_branch" "$upstream_sha" "$config_hash" | sha256sum | awk '{print $1}')
     cache_key="upstream-watch-${model}-${fingerprint}"

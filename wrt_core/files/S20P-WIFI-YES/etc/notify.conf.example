@@ -1,0 +1,6 @@
+# S20P unified notification config.
+# Copy to /etc/notify.conf and fill in your Mattermost incoming webhook URL.
+# notify.sh POSTs {"text":"..."} to this URL for WARN/CRIT messages.
+WEBHOOK_URL=''
+GAP=900
+GAP_CRIT=3600

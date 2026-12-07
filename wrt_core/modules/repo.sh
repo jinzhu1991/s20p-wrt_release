@@ -25,7 +25,12 @@ clean_up() {
         \rm -rf "tmp"
     fi
     if [[ -d "logs" ]]; then
-        \rm -rf "logs/*"
+        \rm -rf logs/*
+    fi
+    # The machine-specific files overlay is untracked/ignored and must not
+    # leak stale files from a previous build into the next image.
+    if [[ -d "files" ]]; then
+        \rm -rf "files"
     fi
     if [[ -d "feeds" ]]; then
         ./scripts/feeds clean
@@ -36,11 +41,19 @@ clean_up() {
 
 
 reset_feeds_conf() {
-    # 所有源码修正都基于远端分支或指定提交的干净状态。
+    # All source fixes must start from a clean tree, pinned or branch HEAD.
+    git_retry clean -f -d
+
+    if [[ $COMMIT_HASH != "none" ]]; then
+        # A shallow clone of the branch may not contain the pinned object.
+        if ! git cat-file -e "${COMMIT_HASH}^{commit}" 2>/dev/null; then
+            git_retry fetch --depth 1 origin "$COMMIT_HASH"
+        fi
+        git_retry checkout --detach "$COMMIT_HASH"
+        return
+    fi
+
     git_retry reset --hard "origin/$REPO_BRANCH"
     git_retry clean -f -d
     git_retry pull
-    if [[ $COMMIT_HASH != "none" ]]; then
-        git_retry checkout "$COMMIT_HASH"
-    fi
 }

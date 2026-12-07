@@ -1,0 +1,8 @@
+#!/bin/sh /etc/rc.common
+# S20P: apply the persisted USB speed mode at boot.
+START=99
+STOP=10
+
+start() {
+	[ -x /usr/bin/usb-mode ] && /usr/bin/usb-mode apply
+}

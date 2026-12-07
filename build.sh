@@ -607,7 +607,9 @@ DOCKER_STACK_PATCHES_ENABLED="$DOCKER_STACK_PATCHES_ENABLED" \
     "$BASE_PATH/update.sh" "$REPO_URL" "$REPO_BRANCH" "$BUILD_DIR" "$COMMIT_HASH"
 
 # 机型 files 覆盖层：wrt_core/files/<机型名>/ → 构建树 files/
+# 先清空，避免上一次构建残留的已删除文件（例如旧的 wanb/mwan3 脚本）混入镜像。
 if [[ -d "$BASE_PATH/files/$Dev" ]]; then
+    \rm -rf "$BASE_PATH/../$BUILD_DIR/files"
     mkdir -p "$BASE_PATH/../$BUILD_DIR/files"
     cp -a "$BASE_PATH/files/$Dev/." "$BASE_PATH/../$BUILD_DIR/files/"
     echo "已注入机型 files 覆盖层: files/$Dev"

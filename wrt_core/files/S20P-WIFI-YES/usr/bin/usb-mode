@@ -1,0 +1,167 @@
+#!/bin/sh
+# S20P USB speed mode control.
+#
+# usb3 (default): keep the USB3 port enabled; a device normally enumerates at
+#                  5000 Mbps. If it is currently on the USB2 bus, rebind xhci.
+# usb2:           disable the USB3 port; the same physical port falls back to
+#                  the USB2 companion bus at 480 Mbps.
+# auto:           same as usb3 for now (let the hardware negotiate).
+#
+# Changing the port disconnects USB storage. The script stops aria2/Samba,
+# unmounts /mnt/sd, switches, then remounts and restarts them. If the disk is
+# busy, it aborts without touching the port.
+
+CONF=usb_mode
+PORT_GLOB="/sys/bus/usb/devices/usb2/*/usb2-port*/disable"
+XHCI_DEV=11200000.usb
+XHCI_DRV=/sys/bus/platform/drivers/xhci-mtk
+
+log() {
+	logger -t usb-mode "$*"
+}
+
+find_port() {
+	local p
+	for p in $PORT_GLOB; do
+		[ -w "$p" ] && { printf '%s\n' "$p"; return 0; }
+	done
+	return 1
+}
+
+current_mode() {
+	uci -q get "$CONF.main.mode" 2>/dev/null || echo usb3
+}
+
+set_port() {
+	local p
+	p=$(find_port) || {
+		echo "USB3 port control not found" >&2
+		return 1
+	}
+	echo "$1" >"$p" || return 1
+	log "USB3 port disable=$1"
+}
+
+rebind_xhci() {
+	[ -w "$XHCI_DRV/unbind" ] || return 1
+	echo "$XHCI_DEV" >"$XHCI_DRV/unbind" 2>/dev/null || return 1
+	sleep 1
+	echo "$XHCI_DEV" >"$XHCI_DRV/bind" 2>/dev/null || return 1
+	sleep 3
+}
+
+usb_speed() {
+	local d
+	for d in /sys/bus/usb/devices/2-1 /sys/bus/usb/devices/1-2; do
+		[ -f "$d/speed" ] && { cat "$d/speed"; return 0; }
+	done
+	echo unknown
+}
+
+sd_mounted() {
+	mountpoint -q /mnt/sd 2>/dev/null
+}
+
+stop_storage() {
+	/etc/init.d/aria2 stop >/dev/null 2>&1
+	/etc/init.d/samba4 stop >/dev/null 2>&1
+	sync
+}
+
+start_storage() {
+	/etc/init.d/samba4 start >/dev/null 2>&1
+	/etc/init.d/aria2 start >/dev/null 2>&1
+}
+
+remount_sd() {
+	[ -x /sbin/block ] && /sbin/block mount >/dev/null 2>&1
+}
+
+apply_mode() {
+	local mode="$1"
+	local remount=0
+	local port current_disable current_speed
+
+	case "$mode" in
+		usb2|usb3|auto) ;;
+		*) echo "Invalid mode: $mode" >&2; return 1 ;;
+	esac
+
+	port=$(find_port 2>/dev/null)
+	[ -n "$port" ] && current_disable=$(cat "$port" 2>/dev/null)
+	current_speed=$(usb_speed)
+
+	# Do not touch a mounted disk when the requested state is already active.
+	case "$mode" in
+		usb2)
+			if [ "$current_disable" = "1" ] && [ "$current_speed" = "480" ]; then
+				echo "mode=usb2 speed=480 (already active)"
+				return 0
+			fi
+			;;
+		usb3|auto)
+			if [ "$current_disable" = "0" ] && [ "$current_speed" != "480" ]; then
+				echo "mode=$mode speed=$current_speed (already active)"
+				return 0
+			fi
+			;;
+	esac
+
+	# A mode change may disconnect the disk. Unmount it first when mounted.
+	if sd_mounted; then
+		stop_storage
+		if ! umount /mnt/sd; then
+			echo "/mnt/sd is busy; stop writers and unmount it first" >&2
+			start_storage
+			return 1
+		fi
+		remount=1
+	fi
+
+	case "$mode" in
+		usb2)
+			set_port 1 || { [ "$remount" = 1 ] && remount_sd; start_storage; return 1; }
+			# The device normally re-enumerates on usb1 by itself.
+			;;
+		usb3|auto)
+			set_port 0 || { [ "$remount" = 1 ] && remount_sd; start_storage; return 1; }
+			# If the device is still on the USB2 bus, rebind xhci so it can
+			# negotiate SuperSpeed again.
+			if [ "$(usb_speed)" = "480" ]; then
+				rebind_xhci
+			fi
+			;;
+	esac
+
+	sleep 2
+	if [ "$remount" = 1 ]; then
+		remount_sd
+		start_storage
+	fi
+	log "mode=$mode speed=$(usb_speed)"
+	echo "mode=$mode speed=$(usb_speed)"
+}
+
+status_mode() {
+	local mode port disable speed
+	mode=$(current_mode)
+	port=$(find_port 2>/dev/null)
+	[ -n "$port" ] && disable=$(cat "$port" 2>/dev/null)
+	speed=$(usb_speed)
+	echo "mode=${mode:-unknown} port_disable=${disable:-unknown} speed=${speed}Mbps"
+}
+
+case "${1:-status}" in
+	status) status_mode ;;
+	apply)
+		if [ -n "${2:-}" ]; then
+			uci -q set "$CONF.main.mode=$2"
+			uci -q commit "$CONF"
+		fi
+		apply_mode "$(current_mode)"
+		;;
+	*)
+		echo "Usage: $0 {status|apply [usb2|usb3|auto]}" >&2
+		exit 1
+		;;
+esac

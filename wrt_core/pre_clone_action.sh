@@ -43,12 +43,23 @@ BUILD_DIR="$BASE_PATH/../action_build"
 echo $REPO_URL $REPO_BRANCH
 git_retry clone --depth 1 -b "$REPO_BRANCH" "$REPO_URL" "$BUILD_DIR"
 
-# Cache identity includes the actual upstream commit so incompatible host/toolchain
-# caches are not treated as an exact hit after the source branch advances.
-SOURCE_HASH=$(git -C "$BUILD_DIR" rev-parse HEAD)
+# Checkout the pinned commit before the cache key is computed.  A shallow
+# branch clone may not contain the object, so fetch that one commit first.
 if [[ $COMMIT_HASH != "none" ]]; then
-    SOURCE_HASH=$COMMIT_HASH
+    if ! git -C "$BUILD_DIR" cat-file -e "${COMMIT_HASH}^{commit}" 2>/dev/null; then
+        git_retry -C "$BUILD_DIR" fetch --depth 1 origin "$COMMIT_HASH" || {
+            echo "错误：无法获取上游 commit $COMMIT_HASH" >&2
+            exit 1
+        }
+    fi
+    git_retry -C "$BUILD_DIR" checkout --detach "$COMMIT_HASH" || {
+        echo "错误：无法 checkout 上游 commit $COMMIT_HASH" >&2
+        exit 1
+    }
 fi
+
+# Cache identity includes the actual checked-out commit, not a hoped-for hash.
+SOURCE_HASH=$(git -C "$BUILD_DIR" rev-parse HEAD)
 echo "$REPO_URL/$REPO_BRANCH/$SOURCE_HASH" >"$BASE_PATH/../repo_flag"
 
 # GitHub Action 移除国内下载源

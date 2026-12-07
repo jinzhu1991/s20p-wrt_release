@@ -1,0 +1,4 @@
+#!/bin/sh
+# S20P: enable the USB speed mode service on first boot.
+[ -x /etc/init.d/usb-mode ] && /etc/init.d/usb-mode enable >/dev/null 2>&1
+exit 0

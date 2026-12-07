@@ -517,11 +517,21 @@ update_dnsmasq_conf() {
 add_backup_info_to_sysupgrade() {
     local conf_path="$BUILD_DIR/package/base-files/files/etc/sysupgrade.conf"
 
-    if [ -f "$conf_path" ]; then
-        cat >"$conf_path" <<'EOF'
-/etc/AdGuardHome.yaml
-/etc/easytier
-/etc/lucky/
-EOF
-    fi
+    [ -f "$conf_path" ] || return 0
+
+    # Append, never overwrite: this file is the sysupgrade backup allow-list.
+    # Keep user data that is not covered by the default /etc backup.
+    local path
+    for path in \
+        /etc/AdGuardHome.yaml \
+        /etc/easytier \
+        /etc/lucky/ \
+        /etc/ddns \
+        /etc/iptv-channels.txt \
+        /etc/hotplug.d/iface \
+        /etc/notify.conf \
+        /opt/share/iptv
+    do
+        grep -qxF "$path" "$conf_path" 2>/dev/null || printf '%s\n' "$path" >>"$conf_path"
+    done
 }

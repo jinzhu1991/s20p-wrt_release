@@ -1,0 +1,30 @@
+#!/bin/sh /etc/rc.common
+# S20P: keep mutable IPTV data on the persistent /opt partition.
+# The M3U template and channel pool contain provider tokens; they must not be
+# baked into the public firmware image or the public git repository.
+START=99
+STOP=10
+
+PRIVATE_DIR=/opt/share/iptv
+TEMPLATE=$PRIVATE_DIR/iptv.template.m3u
+POOL=$PRIVATE_DIR/channel_pool.json
+
+start() {
+	mountpoint -q /opt 2>/dev/null || exit 0
+	mkdir -p "$PRIVATE_DIR" || exit 0
+	chmod 700 "$PRIVATE_DIR" 2>/dev/null
+
+	# One-time migration from the old overlay locations.
+	if [ -f /root/iptv.template.m3u ] && [ ! -L /root/iptv.template.m3u ] && [ ! -f "$TEMPLATE" ]; then
+		mv /root/iptv.template.m3u "$TEMPLATE"
+	fi
+	if [ -f /etc/channel_pool.json ] && [ ! -L /etc/channel_pool.json ] && [ ! -f "$POOL" ]; then
+		mv /etc/channel_pool.json "$POOL"
+	fi
+
+	# Compatibility symlinks for tools that still use the old paths.
+	[ -f "$TEMPLATE" ] && ln -sf "$TEMPLATE" /root/iptv.template.m3u
+	[ -f "$POOL" ] && ln -sf "$POOL" /etc/channel_pool.json
+
+	chmod 600 "$TEMPLATE" "$POOL" 2>/dev/null
+}

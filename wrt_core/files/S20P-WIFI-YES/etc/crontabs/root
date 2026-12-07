@@ -1,0 +1,13 @@
+10 5 * * * /usr/bin/iptvcheck.sh
+1-59/2 * * * * /usr/bin/iptvguard.sh # iptvguard
+20 6 * * * /usr/bin/epg_update.sh # epg-refresh
+30 4 * * * /usr/bin/channel_sync.py # channel-sync
+*/5 * * * * /usr/bin/netguard.sh # netguard-v3
+*/10 * * * * /usr/bin/notify.sh --flush # notify-queue
+12 3 * * * sleep 5 && /usr/bin/safereboot.sh #autoreboot_cfg016bf2
+15 3 * * * sync && echo 3 > /proc/sys/vm/drop_caches
+0 6 * * 0 /usr/share/openclash/openclash_geo.sh ipdb #openclash-cron-task
+0 3 * * 1 /usr/share/openclash/openclash_geo.sh geosite #openclash-cron-task
+0 7 * * 1 /usr/share/openclash/openclash_geo.sh geoip #openclash-cron-task
+0 4 * * 1 /usr/share/openclash/openclash_geo.sh geoasn #openclash-cron-task
+0 0 * * 1 /usr/share/openclash/openclash_chnroute.sh #openclash-cron-task

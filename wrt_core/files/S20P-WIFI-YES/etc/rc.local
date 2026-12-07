@@ -1,0 +1,9 @@
+# Put your custom commands here that should be executed once
+# the system init finished. By default this file does nothing.
+
+/usr/bin/iptvguard.sh --boot >/dev/null 2>&1 &
+[ -x /usr/bin/ts-route-fix ] && /usr/bin/ts-route-fix >/dev/null 2>&1 &
+# 开机完成通知（延迟 90s 等网络就绪，INFO 只记本地不推送）
+( sleep 90; [ -x /usr/bin/notify.sh ] && /usr/bin/notify.sh INFO REBOOT "路由器开机完成，系统恢复" ) >/dev/null 2>&1 &
+
+exit 0
