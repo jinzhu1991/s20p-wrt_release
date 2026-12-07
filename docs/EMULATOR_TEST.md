@@ -95,3 +95,14 @@ PASS 全部；FAIL=0
 - 备份 v2：默认 `hour=4`；页面 200；实际备份到 tmpfs 成功（37.6K，53 个 config 文件，sha256 OK）；`keep=1` 只保留 1 份；锁正常释放
 - 通知 v3：页面 200；Mattermost/Slack/飞书 body 正确；2xx + `errcode` 错误体被判失败并写入队列
 - ddns-scripts：`2.8.7-r2`
+
+## v1.1.0 候选最终（2026-12-08 07:42）
+
+- 产物：`firmware/immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin`（223M）
+- SHA256：`3e4555bb690d13be027bd2316f2d2c759b0fa61c559c31b71e78446840208731`
+- Tailscale：官方 feed `1.104.6-r1`；rootfs init 已带 B-005 cleanup 保护
+- frps：`0.70.1-r2`（custom，官方 0.71.1 因旧 INI->TOML 迁移暂缓，见 B-028）
+- ddns：`2.8.7-r2`
+- 冷启动冒烟：`PASS=47 FAIL=0`
+- 真机 `/etc/config/tailscale` 兼容性：`Settings applied successfully`，`RouteAll=true`，relay 监听 41061，未登录状态正常
+- feed：`wrt_core/feeds.lock` 固定官方 feed；`wrt_core/custom_feed.lock` 固定主要 custom 仓库（主题仓库暂未 pin）

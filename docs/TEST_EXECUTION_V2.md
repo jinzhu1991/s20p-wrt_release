@@ -200,3 +200,15 @@
 | 通知 v3 错误体 | PASS | HTTP 200 + `{"errcode":310000}` → `2xx-body-error`，入队 1 条，日志含 resp |
 | 备份/通知页面 | PASS | `/admin/system/routerbackup`、`/admin/system/notify` 均 200，字段渲染正常 |
 | 冒烟 | PASS | `PASS=47 FAIL=0`（最终镜像 `0c2df36a…`） |
+
+## 14. v1.1.0 feed/Tailscale 切换验证（2026-12-08）
+
+| 用例 | 结果 | 证据 |
+|---|---|---|
+| 官方 feed pin | PASS | `feeds.conf` 写入 `^7a34fbb…` 等；feeds update 按 commit 克隆 |
+| custom feed pin | PASS（主体） | `custom_feed.lock` 固定 small-package/istore/passwall/nikki/mosdns 等；主题仓库暂未 pin |
+| Tailscale 1.104.6 | PASS | manifest `tailscale - 1.104.6-r1`；`tailscale version` 一致；服务 running |
+| Tailscale init 保护 | PASS | rootfs `etc/init.d/tailscale` 含 `S20P: skip cleanup` 的 `pidof` 判断 |
+| 真机配置兼容 | PASS | 复制 `/etc/config/tailscale` 到模拟器：`Settings applied successfully`、`RouteAll=true`、relay 41061 监听、`Logged out.` |
+| frp 保持 0.70.1 | PASS（有意） | manifest `frps - 0.70.1-r2`；官方 0.71.1 需 INI->TOML 迁移（B-028） |
+| 冒烟 | PASS | `PASS=47 FAIL=0`（SHA `3e4555bb…`） |
