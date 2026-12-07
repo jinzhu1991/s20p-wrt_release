@@ -24,7 +24,7 @@
 - OpenClash + `mihomo-meta`（内核随固件附带，无需首次下载）
 - tailscale、frp/frps、ddnsto、easytier、lucky、nps
 - ddns-scripts + luci-app-ddns，脚本固定优先读取 `pppoe-wan`
-- mwan3 + luci-app-mwan3 + syncdial
+- 单 WAN（mwan3/双拨已移除；未来 USB 移动 PoE 再单独评估）
 - smartdns、udpxy、igmpproxy
 - aria2、hd-idle、nlbwmon、taskplan
 
@@ -37,8 +37,8 @@
 
 ## 本仓库新增能力
 
-1. **DDNS 取址修正**：`/etc/ddns/get_v4.sh`、`get_v6.sh` 固定优先 `pppoe-wan`，避免取到 wanb 地址。
-2. **开机修复 wanb 路由**：`99-wanb-mwan3-route` 在 wanb ifup 时把默认路由写入 mwan3 对应路由表。
+1. **DDNS 取址修正**：`/etc/ddns/get_v4.sh`、`get_v6.sh` 固定优先 `pppoe-wan`。
+2. **单 WAN 默认路由**：只保留 `pppoe-wan`，不再预置 wanb/mwan3。
 3. **SmartDNS 默认上游**：仅在用户未配置上游时补两个公共 DNS。
 4. **OpenClash 内核内置**：`mihomo-meta` + `/etc/openclash/core/clash_meta` 软链，首次启动不再下载内核。
 5. **定时配置备份/恢复**：
@@ -98,8 +98,8 @@ cd s20p-wrt_release
 
 ## 重要说明
 
-- **硬件 offload 与 NAT1 / mwan3 互斥**：要 NAT1 和双拨就不要开 `flow_offloading` / `flow_offloading_hw`。当前默认全关。
-- **mwan3**：balanced + sticky；同一来源会固定在一条 WAN，多客户端才容易看到比例分流。
+- **硬件 offload 与 NAT1 互斥**：当前默认关闭 `flow_offloading` / `flow_offloading_hw`。
+- **单 WAN**：只保留 `pppoe-wan`；mwan3、wanb、双拨配置不再集成。
 - **新装无 root 密码**：首次启动请先设置密码，再启用 ttyd / OpenClash 管理入口。
 - **备份含敏感信息**：DDNS、Wi-Fi 等配置会进入备份，U 盘需妥善保管。备份不包含 Docker 数据目录。
 - **Docker data-root**：需放在 ext4 且有足够空间；vfat 不支持 symlink，overlay 根目录只有约 320 MB。
@@ -121,7 +121,7 @@ GPL-3.0（继承自上游项目）。再发布时请保留版权、作者署名�
 
 ## 下载
 
-正式固件：**GitHub Releases → `v1.0.1`**（ttyd 修复版；`v1.0.0` 有 ttyd 已知问题）
+正式固件：**GitHub Releases → `v1.0.1`**（当前稳定版；`v1.0.2` 正在构建/验收，发布后以 v1.0.2 为准）
 
 - `immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin`
 - `SHA256SUMS`（下载后执行 `sha256sum -c SHA256SUMS`）

@@ -1,3 +1,5 @@
+> 2026-12-05 起固件只保留单 WAN，mwan3/wanb 相关测试为历史记录；新固件验收请以 `docs/NEXT_BUILD.md` 和 `BUILD_CHECKLIST.md` 为准。
+
 # S20P-WIFI-YES 验证记录
 
 更新时间：2026-12-02

@@ -2,7 +2,7 @@
 
 适用固件：`immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin`
 目标设备：CLX S20P / Super Gateway S20P（MT7986A，AX6000）
-固件来源：GitHub Release `v1.0.0`
+固件来源：GitHub Release `v1.0.2`（以实际发布为准）
 
 > 本手册按“先备份、再刷机、可回滚”的顺序执行。任何一步没有把握，先停下来备份。
 
@@ -70,7 +70,6 @@ ls -lh /mnt/sd/router-backup/
 
 ```sh
 uci export network > /mnt/sd/s20p-backup/network.uci
-uci export mwan3   > /mnt/sd/s20p-backup/mwan3.uci
 uci export firewall > /mnt/sd/s20p-backup/firewall.uci
 ```
 
@@ -157,7 +156,9 @@ sysupgrade -v /tmp/immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysup
 
 ---
 
-## 5. 双 WAN（同账号 PPPoE + 虚拟 MAC）
+## 5. 双 WAN（已撤销，仅保留历史记录）
+
+> 2026-12-05 起固件只保留单 WAN，mwan3/wanb 不再集成。以下内容仅用于历史参考，不要在新固件上执行。
 
 > 双 WAN 是用户配置，固件不预置 wanb。
 

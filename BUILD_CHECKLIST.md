@@ -16,7 +16,7 @@
 - 下游源码为 `VIKINGYFY/immortalwrt@owrt`
 - `debug` 成功写出 `.config`
 - 无与已选包相关的 `has a dependency/build dependency ... does not exist`
-- 关键包存在：`ddns-scripts`、`luci-app-ddns`、`mwan3`、`mihomo-meta`、`fullconenat-sonic`、`tailscale`、`frps`、`ddnsto`、`luci-app-store`
+- 关键包存在：`ddns-scripts`、`luci-app-ddns`、`mihomo-meta`、`fullconenat-sonic`、`tailscale`、`frps`、`ddnsto`、`luci-app-store`
 
 本机依赖（Ubuntu）：
 
@@ -43,7 +43,7 @@ sudo apt install -y gawk libncurses-dev dos2unix libfuse-dev jq dwarves
 下载 Artifact 后检查：
 
 ```bash
-grep -E '^(mwan3|luci-app-mwan3|ddns-scripts|ddnsto|tailscale|frps|mihomo-meta|fullconenat-sonic|luci-app-store)' \
+grep -E '^(ddns-scripts|ddnsto|tailscale|frps|mihomo-meta|fullconenat-sonic|luci-app-store|quickstart|quickstart-netpolicy|python3|smartmontools)' \
   immortalwrt-mediatek-filogic.manifest
 ```
 
@@ -79,7 +79,7 @@ WAN 用 QEMU slirp，LAN 为内部 `192.168.1.0/24`。端口只绑定 `127.0.0.1
 - LAN：br-lan `192.168.1.1/24`、DHCP、DNS
 - WAN：slirp DHCP、默认路由、TCP 出网
 - NAT：SNAT / DNAT / FullCone 规则存在
-- mwan3：wan + wanb online、balanced 策略、切换/恢复
+- 单 WAN：只有 pppoe-wan 默认路由，无 mwan3/wanb
 - 首页：launcher / network / disk / docker 等 API 不再 500
 - 服务：ttyd、SmartDNS、OpenClash、Docker、DDNS、DDNSTO、定时任务
 - 备份：生成、校验、恢复、跨设备拒绝
@@ -106,8 +106,7 @@ WAN 用 QEMU slirp，LAN 为内部 `192.168.1.0/24`。端口只绑定 `127.0.0.1
 刷机后：
 
 - 基础联网 + LuCI
-- WAN / WANb PPPoE 双拨
-- mwan3 balanced、sticky、故障切换
+- 单 WAN PPPoE；确认无 mwan3/wanb 残留
 - FullCone 入向（最好用两个公网源验证）
 - Wi-Fi 射频、WED/HNAT、硬件 offload 按需求确认
 - Docker data-root 指向 ext4 且有空间

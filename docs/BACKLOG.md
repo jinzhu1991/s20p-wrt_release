@@ -4,7 +4,7 @@
 
 ---
 
-## B-001 USB 2.0 / 3.0 速率切换管理（下次固件编译实现）
+## B-001 USB 2.0 / 3.0 速率切换管理（2026-12-07 已实现，下一版内置）
 
 - **登记日期**：2026-12-04
 - **优先级**：中
@@ -29,7 +29,7 @@ USB 控制器   usb@11200000（xhci-mtk）
 3. 切换后无需重刷固件，重载/重启 USB 控制器即可生效。
 4. 默认保持 `自动`（不改变现有行为）。
 
-### 实现方案（建议）
+### 实现方案（历史草案，实际实现见下）
 
 - **首选：DTS + 运行时脚本组合**
   - DTS 给 `usb@11200000` 增加 `maximum-speed` 可选项，或保留默认并在启动脚本中通过 sysfs 控制。
@@ -39,12 +39,22 @@ USB 控制器   usb@11200000（xhci-mtk）
         option mode 'auto'   # auto | usb2 | usb3
     ```
   - 新增 `/etc/init.d/usb-speed`（或 hotplug 脚本）：
-    - `usb2`：禁用 USB3 根 hub（`echo 0 > /sys/bus/usb/devices/usb2/authorized` 或 unbind/rebind `xhci-mtk`），使设备回落到 USB2 480Mbps。
+    - `usb2`：禁用 USB3 根 hub（历史草案；实测不可行，最终用端口 `disable`）。
     - `usb3`：恢复默认。
     - `auto`：不干预。
   - LuCI：在“系统 → 系统”或新增“系统 → USB”页，提供三选一 + 说明。
 - **备选：构建期选项**
   - 若运行时切换不稳定，则在 DTS 中固定 `maximum-speed = "high-speed"`（强制 2.0）作为一个独立构建变体。
+
+### 2026-12-07 已实现
+
+- 实际可用入口是 xHCI 的 USB3 端口控制：`/sys/bus/usb/devices/usb2/2-0:1.0/usb2-port1/disable`。
+  - `usb2`：写 `1`，设备从 USB3 断开并在 USB2 总线上以 480 Mbps 重新枚举。
+  - `usb3`：写 `0`，必要时 unbind/rebind `xhci-mtk`，设备恢复 5000 Mbps。
+  - 仅关闭 USB3 根 hub 的 `authorized` 不会让设备回落到 USB2，不能作为实现。
+- 新增 `/usr/bin/usb-mode`、`/etc/init.d/usb-mode`、`/etc/config/usb_mode` 和 LuCI `系统 → USB 速率`，默认 `usb3`。
+- 切换前停止 aria2/Samba、`sync`、卸载 `/mnt/sd`；切换后 `block mount` 回挂并恢复服务；已挂载且无法卸载时拒绝切换。
+- 真机验证：`5000 → 480 → 5000` 可逆，`/mnt/sd` 自动回挂，aria2/Samba running；默认 usb3 启动不会无谓卸盘。
 
 ### 验收标准
 
@@ -56,7 +66,7 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 ### 风险 / 注意
 
-- 运行时禁用 USB3 根 hub 不一定能让设备回落到 USB2（取决于设备与端口实现），需真机验证。
+- 实测仅关闭 USB3 根 hub 的 `authorized` 不会回落；必须使用 xHCI 端口 `disable` 属性。
 - 禁用 USB3 会影响同一控制器上的其他 USB3 设备。
 - SD 读卡器掉线的根因也可能是供电/线材/接触，软件降速只是缓解；文档中应同时建议更换带供电 HUB 或 USB2 线。
 
@@ -151,7 +161,7 @@ USB 控制器   usb@11200000（xhci-mtk）
 - `/etc/init.d/taskplan` 有 `start()`/`boot()`，没有 `status()`；`/etc/init.d/taskplan status` 输出 `Syntax: ...`。
 - `taskplan.@global[0].enabled='0'`，当前任务未启用。
 - 2026-12-04 17:xx 真机已补 `status()`，但 `rc.common` 对非 procd 脚本仍打印 usage；taskplan global 仍 disabled，功能未启用。
-- 下一版：修 init 或移除该包/改为纯 cron。
+- 2026-12-07：已加 `EXTRA_COMMANDS="status"` + `EXTRA_HELP`，`/etc/init.d/taskplan status` 可正常返回；下一版内置。
 
 ## B-010 smartdns / hd-idle 未启用
 
@@ -268,6 +278,7 @@ USB 控制器   usb@11200000（xhci-mtk）
 - 当前 `VIKINGYFY/immortalwrt@owrt` 支持 `supergateway,s20p`，但它是多平台自用分支、内核 6.18、跟随 HEAD，不是 S20P 专项 release。
 - S20P 专项社区方案：`chasey-dev/immortalwrt-mt798x-rebase@25.12`（`clx,s20p`，内核 6.12），`LucxXxifer/clx-s20p-firmware` 基于它做固定上游和 U-Boot GPT 修复；切换属于换基座，需要完整备份/U-Boot 救援和硬件验收。
 - **决策**：短期不切树；先固定当前已验证的上游 commit、冻结功能、按发布节奏升级。中期如做 v2，再单独评估 chasey-dev 25.12 / clx-s20p 方案。详见 `docs/UPSTREAM.md`。
+- **2026-12-07 已落地**：`COMMIT_HASH=28009224876232b35ce495aca19c4cc61f50072c`、`EXPECTED_KERNEL=6.18`；`pre_clone_action.sh` 和 `repo.sh` 改为 fetch+checkout，构建日志/`repo_flag` 使用实际 HEAD。
 
 ## B-022 Tailscale 节点与实时流量（2026-12-07）
 
@@ -342,3 +353,18 @@ USB 控制器   usb@11200000（xhci-mtk）
 - 新备份：`/opt/share/s20p-backup/sysupgrade-final-20261207-154626.tar.gz`（25.5M，`tar -tzf` 校验通过）。
 - SHA256：`fe4e560fc4eda9ebdc7c20e06c71603f9dbfd97fdf7fb6008140bf5cb6545e0e`。
 - 覆盖本次变更后的 `/etc/config`（含 LinkEase 关闭、igmpproxy/guard、QuickStart 卡片、nlbwmon、reachability 等）；固件文件本体仍在 `wrt_core/files/S20P-WIFI-YES`，随下一版构建进入镜像。
+- **2026-12-07 USB 备份**：`/mnt/sd/s20p-backup-20261207/`，含 `pre-migration/`、`post-migration/`、openclash、docker、sysupgrade 和 `SHA256SUMS`；IPTV 模板/池子、notify.conf、ysp、nlbwmon 均已备份。
+
+---
+
+## B-027 统一通知通道修复与失败重试（2026-12-07 真机已验证）
+
+- **现象**：`/mnt/sd/logs/notify.log` 有 `NOTIFY-FAIL webhook=000`，集中在 WAN 断线/重拨窗口；手动 `curl` webhook 返回 200，说明 URL 和 Mattermost 端正常。
+- **根因**：`notify.sh` 只在 WAN 可用时才能推送；WAN 断线期间失败后直接丢弃，没有重试队列。
+- **修复**：
+  - `notify.sh --test [MESSAGE]`：绕过防抖，立即测试 webhook。
+  - 失败通知写入 `notify-queue/`，`notify.sh --flush` 重试；cron 每 10 分钟执行一次。
+  - 成功推送后顺带清空旧队列；队列上限 50 条。
+  - JSON 转义、HTTP 状态记录、临时响应文件清理。
+- **验证**：真机 `--test` 返回 HTTP 200；用无效 URL 模拟失败，消息进入队列，`--flush` 正确保留并记录 `still failing`；测试队列已清理。
+- **文件**：`usr/bin/notify.sh`、`etc/crontabs/root`、`etc/notify.conf.example`。
