@@ -144,7 +144,7 @@ owrt/files/etc/hotplug.d/iface/99-wanb-mwan3-route
 - `build.sh` / `update.sh` 构建前清空 `owrt/files`，避免旧 `99-wanb-mwan3-route` 混入。
 - 已加入 `iptvguard.sh`、`netguard.sh`、`notify.sh`、`ts-route-fix`、`channel_sync.py`、`epg_update.sh`、`iptvcheck.sh`、`logdir`、`safereboot.sh`、`temp-alert.sh`、`wan_diag.sh`、`ysp-live` init、`/www/iptv/iptv.m3u`、默认 crontab/rc.local。
 - IPTV 模板/池子已迁到 `/opt/share/iptv`，仓库不含 token；真机 M3U 878 行正常。
-- `notify.sh` 增加 `--test`、失败队列和 `--flush` cron；真机测试 HTTP 200，失败入队验证通过。
+- `notify.sh` 增加 `--test`、失败队列和 `--flush` cron；真机测试 HTTP 200，失败入队验证通过；新增 LuCI `系统 → 通知渠道` 页面（保存 webhook、保存并测试）。
 - USB 模式：`usb-mode` + LuCI 页面，默认 `usb3`；真机 `5000 ↔ 480` 切换、自动卸盘/回挂、aria2/Samba 恢复验证通过。
 - `target_fixes.sh` 的 sysupgrade 备份清单改为追加，包含 `/etc/notify.conf`、`/opt/share/iptv` 等。
 - 真机 USB 备份：`/mnt/sd/s20p-backup-20261207/`（pre/post-migration、openclash、docker、sysupgrade、SHA256SUMS）。
