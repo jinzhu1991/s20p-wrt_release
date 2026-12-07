@@ -274,3 +274,13 @@ USB 控制器   usb@11200000（xhci-mtk）
 - 文件：`www/luci-static/resources/view/tailscale-traffic.js`、`usr/share/luci/menu.d/luci-app-tailscale-traffic.json`；另加 QuickStart 首页磁贴 `usr/share/quickstart/cards.d/tailscale.json`、`www/luci-static/tailscale/quickstart/card.b31d7e60.js`、`usr/lib/lua/luci/controller/tailscale_card.lua`（数据接口 `/cgi-bin/luci/admin/services/tailscale/card/summary`）。
 - 实测 nlbwmon 添加 `100.64.0.0/10` 也看不到本机 Tailscale 流量（TUN/本地输出不经 forward），已回退，不使用 nlbwmon 统计 Tailscale。详见 `docs/TAILSCALE_TRAFFIC.md`。
 
+---
+
+## B-023 网络可达性磁贴（2026-12-07）
+
+- QuickStart 首页第二个自定义磁贴 `plugin.reachability`，展示 10 个代表性站点：百度、腾讯、阿里云、微软、苹果、谷歌、维基百科、GitHub、OpenAI、YouTube。
+- 探测脚本 `/usr/bin/reachability-check` 并行 curl，结果缓存 `/tmp/reachability.json`；Lua 接口 `/cgi-bin/luci/admin/services/reachability/card/summary` 在缓存超过 60 秒时后台刷新。
+- 状态：2xx/3xx 可达（绿）、4xx/5xx 受限（黄）、000/超时不可达（红）；OpenAI 常见 421 显示受限。
+- 文件：`www/luci-static/reachability/quickstart/card.7f2c9a10.js`、`usr/share/quickstart/cards.d/reachability.json`、`usr/lib/lua/luci/controller/reachability_card.lua`、`usr/bin/reachability-check`。
+- 详见 `docs/REACHABILITY.md`。
+
