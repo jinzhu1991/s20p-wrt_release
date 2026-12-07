@@ -506,6 +506,27 @@ fix_compile_coremark() {
 }
 
 
+update_ddns_scripts() {
+    # ddns-scripts is a file-only package (no PKG_SOURCE), so the 2.8.7
+    # update must replace its files/ tree, not just the version string.
+    # The package is vendored in wrt_core/packages/ddns-scripts.
+    local src="$BASE_PATH/packages/ddns-scripts"
+    local dst="$BUILD_DIR/feeds/packages/net/ddns-scripts"
+
+    [ -d "$src" ] || return 0
+    [ -d "$dst" ] || return 0
+
+    if grep -q '^PKG_VERSION:=2.8.7' "$dst/Makefile" 2>/dev/null; then
+        echo "ddns-scripts already at 2.8.7"
+        return 0
+    fi
+
+    rm -rf "$dst"
+    cp -a "$src" "$dst"
+    echo "Updated ddns-scripts to $(grep '^PKG_VERSION:=' "$dst/Makefile" | cut -d= -f2)"
+}
+
+
 update_dnsmasq_conf() {
     local file="$BUILD_DIR/package/network/services/dnsmasq/files/dhcp.conf"
     if [ -d "$(dirname "$file")" ] && [ -f "$file" ]; then

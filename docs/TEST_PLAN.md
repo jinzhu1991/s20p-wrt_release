@@ -769,11 +769,30 @@ A1 → A2 → A3 → A4 → A5
 - 测试后恢复 `enabled=0`。
 - 证据：`E5_smartdns.txt`。
 
-### E6 DDNS 取址（单 WAN）
+### E6 DDNS 取址（单 WAN + 手动脚本源）
 
-- 步骤：`R 'sh /etc/ddns/get_v4.sh; grep -nE "wan|pppoe" /etc/ddns/get_v4.sh | head -5'`
-- 精确预期：输出模拟器 WAN IP `10.0.2.15`；脚本优先取 `pppoe-wan`（真机）或 `wan`（模拟器）。
-- 判定：输出为 LAN IP 或空 → FAIL。
+- 前置：下一版固件 `ddns-scripts` 已升级到 2.8.7；默认 `ip_source=network`。
+- 步骤：
+  ```sh
+  R 'apk list --installed | grep "^ddns-scripts"'        # 期望 2.8.7-r2
+  R 'uci show ddns | grep -E "ip_source|ip_network"'      # 期望 network + wan/wan6
+  R '/etc/ddns/get_v4.sh; /etc/ddns/get_v6.sh'            # IPv4 期望 10.0.2.15；IPv6 可为空
+  # 手动脚本源（opt-in，仅验证可用后恢复）
+  R 'uci set ddns.myddns_ipv4.ip_source=script; \
+     uci set ddns.myddns_ipv4.script=/etc/ddns/get_v4.sh; \
+     uci commit ddns; /etc/init.d/ddns restart; sleep 2'
+  R 'logread | grep -i ddns | tail -8'
+  R 'uci set ddns.myddns_ipv4.ip_source=network; \
+     uci set ddns.myddns_ipv4.ip_network=wan; \
+     uci commit ddns; /etc/init.d/ddns restart'
+  ```
+- 精确预期：
+  - 版本为 `ddns-scripts-2.8.7-r2`；
+  - 默认来源是 `network` + `wan`/`wan6`（不改默认）；
+  - `get_v4.sh` 输出 `10.0.2.15`，脚本按 `pppoe-wan → wan → eth1` 取址；
+  - 切到脚本源后 ddns 服务不崩溃，日志显示使用脚本/取到地址；
+  - 恢复 `network/wan` 后服务正常。
+- 判定：版本不符、脚本无输出、切换后服务崩溃 → FAIL。
 - 证据：`E6_ddns.txt`。
 
 ### E7 DDNSTO / frps / cloudflared

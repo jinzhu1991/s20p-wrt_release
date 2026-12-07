@@ -147,6 +147,7 @@ owrt/files/etc/hotplug.d/iface/99-wanb-mwan3-route
 - `notify.sh` 增加 `--test`、失败队列和 `--flush` cron；真机测试 HTTP 200，失败入队验证通过；新增 LuCI `系统 → 通知渠道` 页面（保存 webhook、保存并测试）。
 - USB 模式：`usb-mode` + LuCI 页面，默认 `usb3`；真机 `5000 ↔ 480` 切换、自动卸盘/回挂、aria2/Samba 恢复验证通过。
 - `target_fixes.sh` 的 sysupgrade 备份清单改为追加，包含 `/etc/notify.conf`、`/opt/share/iptv` 等。
+- **DDNS**：`ddns-scripts` 以本地覆盖包升级到 **2.8.7**（`wrt_core/packages/ddns-scripts`，构建时由 `update_ddns_scripts` 替换 feed）；`get_v4.sh` / `get_v6.sh` 保持 **手动可选脚本源**，默认 `ip_source=network` 不变；说明见 `docs/DDNS.md`。
 - 真机 USB 备份：`/mnt/sd/s20p-backup-20261207/`（pre/post-migration、openclash、docker、sysupgrade、SHA256SUMS）。
 
 ## 3. P1：建议一起做
@@ -157,7 +158,7 @@ owrt/files/etc/hotplug.d/iface/99-wanb-mwan3-route
 4. **ysp-live**：`/opt/ysp` 持久化，补 init + python3；如果 `/opt` 被清空，服务应安静退出，不 crash loop。
 5. **备份任务**：`backup.main.enabled=0`，当前只有手动备份。决定是否改为每天 03:00 自动备份到 `/opt/backup` 或 `/mnt/sd`。
 6. **nlbwmon 周期**：`database_interval=2026-12-01/30` 是固定日期，跨月/跨年可能显示奇怪；可改回 `1` 或动态月份，但先观察，不是刷机阻塞项。
-7. **DDNS warning**：provider 实际成功，warning 来自本地 DNS 旧记录；可延长 check interval，非阻塞。
+7. **DDNS**：已决定升级 `ddns-scripts` 到 **2.8.7**（本地覆盖包）；`get_v4.sh`/`get_v6.sh` 作为**手动可选脚本源**，默认 `ip_source=network` 不变。说明见 `docs/DDNS.md`。B-007 的 warning 来自重拨后本地 DNS 仍旧，不阻塞。
 8. **smartdns / hd-idle / lucky**：保留包但默认 disabled，文档写清楚，避免误判为故障。
 
 ## 4. P2：下一版再做

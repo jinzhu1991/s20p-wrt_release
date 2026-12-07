@@ -146,7 +146,8 @@ USB 控制器   usb@11200000（xhci-mtk）
 - `myddns_ipv4`（3322.org）和 `myddns_dynv6_v4` / `myddns_ipv6`（dynv6.com）每 10 分钟报 `Updating IP at DDNS provider failed`。
 - 本机 `/etc/ddns/get_v4.sh` 返回 `1.83.96.42`，`get_v6.sh` 返回 `240e:...`，IP 获取正常；问题在 provider 凭据/更新 URL/域名状态。
 - 2026-12-04 17:xx 复核：`/var/log/ddns` 显示更新其实成功（3322 返回 `good 1.83.96.42`，dynv6 返回 `addresses updated`）；warning 来自双 WAN/重拨后本地 DNS 仍返回旧 IP。当前 `nslookup` 公私网都已回到 `1.83.96.42`。
-- 下一版：可延长 check/force interval 或固定 DDNS 使用的 WAN，减少无意义 warning；provider 本身不需要改。
+- 2026-12-07 决定：`ddns-scripts` 升级到 **2.8.7**（本地覆盖包 `wrt_core/packages/ddns-scripts`，构建时替换 feed）；`/etc/ddns/get_v4.sh`、`get_v6.sh` 保留为**手动可选脚本源**，默认 `ip_source=network`（`wan`/`wan6`）不变。说明见 `docs/DDNS.md`。
+- warning 处理：provider 本身不需要改；重拨后本地 DNS 仍旧属环境现象，可延长 check/force interval，非阻塞。
 
 ## B-008 igmpproxy 崩溃循环
 
