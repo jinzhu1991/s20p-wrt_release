@@ -778,11 +778,14 @@ A1 → A2 → A3 → A4 → A5
   R 'uci show ddns | grep -E "ip_source|ip_network"'      # 期望 network + wan/wan6
   R '/etc/ddns/get_v4.sh; /etc/ddns/get_v6.sh'            # IPv4 期望 10.0.2.15；IPv6 可为空
   # 手动脚本源（opt-in，仅验证可用后恢复）
-  R 'uci set ddns.myddns_ipv4.ip_source=script; \
-     uci set ddns.myddns_ipv4.script=/etc/ddns/get_v4.sh; \
-     uci commit ddns; /etc/init.d/ddns restart; sleep 2'
+  R 'uci set ddns.myddns_ipv4.enabled=1; \
+     uci set ddns.myddns_ipv4.ip_source=script; \
+     uci set ddns.myddns_ipv4.ip_script=/etc/ddns/get_v4.sh; \
+     uci commit ddns; /etc/init.d/ddns restart; sleep 4'
   R 'logread | grep -i ddns | tail -8'
-  R 'uci set ddns.myddns_ipv4.ip_source=network; \
+  R 'uci set ddns.myddns_ipv4.enabled=0; \
+     uci delete ddns.myddns_ipv4.ip_script 2>/dev/null; \
+     uci set ddns.myddns_ipv4.ip_source=network; \
      uci set ddns.myddns_ipv4.ip_network=wan; \
      uci commit ddns; /etc/init.d/ddns restart'
   ```
@@ -790,8 +793,8 @@ A1 → A2 → A3 → A4 → A5
   - 版本为 `ddns-scripts-2.8.7-r2`；
   - 默认来源是 `network` + `wan`/`wan6`（不改默认）；
   - `get_v4.sh` 输出 `10.0.2.15`，脚本按 `pppoe-wan → wan → eth1` 取址；
-  - 切到脚本源后 ddns 服务不崩溃，日志显示使用脚本/取到地址；
-  - 恢复 `network/wan` 后服务正常。
+  - 切到脚本源后 ddns 服务不崩溃；日志出现 `No or private or invalid IP '10.0.2.15'`（因为默认 `upd_privateip=0` 拒绝私网地址）即证明脚本已被读取；若把 `upd_privateip=1` 临时打开，则应出现 `detected via script` 并尝试更新（provider 为占位符会失败，属预期）；
+  - 恢复 `network/wan`、`enabled=0` 后服务正常。
 - 判定：版本不符、脚本无输出、切换后服务崩溃 → FAIL。
 - 证据：`E6_ddns.txt`。
 

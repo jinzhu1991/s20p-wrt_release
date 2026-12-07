@@ -30,7 +30,7 @@
 1. 打开 **服务 → 动态 DNS**
 2. 编辑对应服务（IPv4 或 IPv6）
 3. **IP 地址来源** 选择 **脚本**
-4. 脚本路径填写：
+4. 脚本路径填写（对应 UCI 的 `ip_script` 字段，不是 `script`）：
    - IPv4：`/etc/ddns/get_v4.sh`
    - IPv6：`/etc/ddns/get_v6.sh`
 5. 保存并应用，然后重启 DDNS 服务
@@ -40,12 +40,12 @@
 ```sh
 # IPv4 服务（把 myddns_ipv4 换成你的服务名）
 uci set ddns.myddns_ipv4.ip_source='script'
-uci set ddns.myddns_ipv4.script='/etc/ddns/get_v4.sh'
+uci set ddns.myddns_ipv4.ip_script='/etc/ddns/get_v4.sh'
 uci commit ddns
 
 # IPv6 服务
 uci set ddns.myddns_ipv6.ip_source='script'
-uci set ddns.myddns_ipv6.script='/etc/ddns/get_v6.sh'
+uci set ddns.myddns_ipv6.ip_script='/etc/ddns/get_v6.sh'
 uci commit ddns
 
 /etc/init.d/ddns restart
@@ -80,6 +80,8 @@ nslookup yourhost.example.com
 - **脚本无输出**：确认对应接口有全局地址；IPv6 需要 `wan6` 拿到非 `fe80` 地址。
 - **权限**：`chmod 755 /etc/ddns/get_v4.sh /etc/ddns/get_v6.sh`。
 - **仍报 updating failed**：先看 `/var/log/ddns` 里 provider 的返回；B-007 记录过“更新其实成功、warning 来自重拨后本地 DNS 仍旧”的情况。
+- **日志报 `No or private or invalid IP '10.0.2.15'`**：这是 `upd_privateip=0`（默认）在拒绝私网地址，模拟器 WAN 就是 `10.0.2.15`；真机公网 IP 正常。模拟器验证脚本源时可临时 `uci set ddns.<svc>.upd_privateip=1`，测完恢复 0。
+- **字段名**：脚本路径是 `ip_script`；写成 `script` 不会生效（2.8.7 代码只读 `ip_script`）。
 - **IPv4/IPv6 混用**：`get_v4.sh` 只输出 IPv4，`get_v6.sh` 只输出 IPv6，不要交叉填。
 
 ## 5. 版本说明（下一版）
