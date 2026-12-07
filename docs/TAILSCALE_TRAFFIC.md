@@ -45,7 +45,7 @@ QuickStart 首页的“磁贴编辑”支持外部卡片（`quickstart-card-v1`�
 
 ```text
 usr/share/quickstart/cards.d/tailscale.json
-www/luci-static/tailscale/quickstart/card.7a1c9e20.js
+www/luci-static/tailscale/quickstart/card.4d8a2f61.js
 usr/lib/lua/luci/controller/tailscale_card.lua
 ```
 
