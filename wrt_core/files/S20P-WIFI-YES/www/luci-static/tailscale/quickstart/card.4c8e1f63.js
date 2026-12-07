@@ -34,7 +34,7 @@ const CSS = `
 .qs-ts-card .logo { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--ts-accent-soft); color: var(--ts-accent); }
 .qs-ts-card .vertical { writing-mode: vertical-rl; transform: rotate(180deg); color: var(--ts-muted); font-size: 8px; letter-spacing: .2em; white-space: nowrap; }
 .qs-ts-card .rail-bottom { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: auto; }
-.qs-ts-card .rail-online { color: var(--ts-accent); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.qs-ts-card .rail-live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ts-good); box-shadow: 0 0 0 3px var(--ts-good-soft); }
 .qs-ts-card .rail-label { color: var(--ts-muted); font-size: 8px; letter-spacing: .08em; }
 .qs-ts-card .content { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
 .qs-ts-card .ts-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -62,7 +62,8 @@ const CSS = `
 .qs-ts-card .spark-legend { display: flex; align-items: center; gap: 10px; color: var(--ts-muted); font-size: 9px; }
 .qs-ts-card .spark-legend .down { color: var(--ts-accent); }
 .qs-ts-card .spark-legend .up { color: var(--ts-good); }
-.qs-ts-card .spark-state { display: flex; align-items: center; gap: 5px; margin-left: auto; }
+.qs-ts-card .spark-peak { margin-left: auto; }
+.qs-ts-card .spark-state { display: flex; align-items: center; gap: 5px; margin-left: 8px; }
 .qs-ts-card .spark-state i { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--ts-good); }
 .qs-ts-card .spark-state.idle i { background: var(--ts-warn); }
 .qs-ts-card .peers { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 175px)); justify-content: center; grid-auto-rows: 104px; gap: 7px; min-height: 0; overflow: hidden; }
@@ -208,6 +209,9 @@ export default defineComponent({
 					while (samples.length > 60)
 						samples.shift();
 					peer.history = samples;
+					peer.peak = samples.reduce(function(max, sample) {
+						return Math.max(max, sample.rx || 0, sample.tx || 0);
+					}, 0);
 
 					if (peer.online) {
 						rxTotal += peer.rxRate;
@@ -257,11 +261,11 @@ export default defineComponent({
 		return function() {
 			const current = data.value || {};
 			const allPeers = current.peers || [];
-			const onlinePeers = allPeers.filter(function(peer) { return peer.online; });
+			const onlinePeers = allPeers.filter(function(peer) { return peer.online; }).sort(function(a, b) { return (b.peak || 0) - (a.peak || 0); });
 			const sortedPeers = allPeers.slice().sort(function(a, b) {
 				if (a.online !== b.online)
 					return a.online ? -1 : 1;
-				return (b.rxRate + b.txRate) - (a.rxRate + a.txRate);
+				return (b.peak || 0) - (a.peak || 0) || (b.rxRate + b.txRate) - (a.rxRate + a.txRate);
 			});
 			const visiblePeers = context.form === 'summary'
 				? onlinePeers.slice(0, 2)
@@ -280,6 +284,7 @@ export default defineComponent({
 			const sampleCount = Math.max(2, Math.min(history.length || 2, Math.round((sparkWidth.value || 360) / 8)));
 			const visibleHistory = history.slice(-sampleCount);
 			const windowSeconds = Math.max(3, (sampleCount - 1) * 3);
+			const peakRate = visibleHistory.reduce(function(max, sample) { return Math.max(max, sample.rx || 0, sample.tx || 0); }, 0);
 			const windowLabel = windowSeconds >= 60
 				? (windowSeconds / 60).toFixed(1).replace(/\.0$/, '') + ' 分钟'
 				: windowSeconds + ' 秒';
@@ -295,8 +300,8 @@ export default defineComponent({
 				]),
 				h('span', { class: 'vertical' }, 'MESH VPN'),
 				h('div', { class: 'rail-bottom' }, [
-					h('span', { class: 'rail-online' }, (current.online || 0) + '/' + (current.total || 0)),
-					h('span', { class: 'rail-label' }, 'ONLINE')
+					h('span', { class: 'rail-live-dot' }),
+					h('span', { class: 'rail-label' }, current.status === 'running' ? 'LIVE' : 'OFF')
 				])
 			]);
 
@@ -332,6 +337,7 @@ export default defineComponent({
 						h('span', { class: 'spark-window' }, '最近 ' + windowLabel)
 					]),
 					h('svg', { viewBox: '0 0 120 32', preserveAspectRatio: 'none' }, [
+						h('line', { x1: '0', y1: '16', x2: '120', y2: '16', stroke: 'rgba(127,127,127,.16)', 'stroke-width': '0.6', 'stroke-dasharray': '2 3' }),
 						sparkline(visibleHistory, 'rx', 'var(--ts-accent)'),
 						sparkline(visibleHistory, 'tx', 'var(--ts-good)')
 					]),
@@ -342,6 +348,7 @@ export default defineComponent({
 					h('div', { class: 'spark-legend' }, [
 						h('span', { class: 'down' }, '↓ 下载'),
 						h('span', { class: 'up' }, '↑ 上传'),
+						h('span', { class: 'spark-peak' }, '峰值 ' + formatRate(peakRate)),
 						h('span', { class: 'spark-state' + (idle ? ' idle' : '') }, [
 							h('i'),
 							h('span', {}, idle ? '空闲' : '传输中')
