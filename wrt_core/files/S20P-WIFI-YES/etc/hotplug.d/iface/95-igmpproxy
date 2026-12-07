@@ -11,5 +11,12 @@ case "$ACTION" in
 		;;
 	ifdown)
 		/etc/init.d/igmpproxy stop >/dev/null 2>&1
+		# Give the old instance time to release the MC-Router API before a
+		# following ifup starts a new one.
+		i=0
+		while [ -n "$(pidof igmpproxy)" ] && [ "$i" -lt 5 ]; do
+			sleep 1
+			i=$((i + 1))
+		done
 		;;
 esac
