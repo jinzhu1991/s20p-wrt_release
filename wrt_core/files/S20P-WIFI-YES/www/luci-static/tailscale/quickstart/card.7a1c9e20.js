@@ -26,6 +26,13 @@ function formatRate(value) {
 }
 
 export default defineComponent({
+	props: {
+		context: {
+			type: Object,
+			required: true
+		}
+	},
+
 	setup(props) {
 		const context = props.context;
 		const data = ref({ peers: [], online: 0, total: 0, ipv4: '' });
