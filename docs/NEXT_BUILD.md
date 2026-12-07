@@ -148,6 +148,9 @@ owrt/files/etc/hotplug.d/iface/99-wanb-mwan3-route
 - USB 模式：`usb-mode` + LuCI 页面，默认 `usb3`；真机 `5000 ↔ 480` 切换、自动卸盘/回挂、aria2/Samba 恢复验证通过。
 - `target_fixes.sh` 的 sysupgrade 备份清单改为追加，包含 `/etc/notify.conf`、`/opt/share/iptv` 等。
 - **DDNS**：`ddns-scripts` 以本地覆盖包升级到 **2.8.7**（`wrt_core/packages/ddns-scripts`，构建时由 `update_ddns_scripts` 替换 feed）；`get_v4.sh` / `get_v6.sh` 保持 **手动可选脚本源**，默认 `ip_source=network` 不变；说明见 `docs/DDNS.md`。
+- **备份 v2（2026-12-07）**：支持每天/每周/每月/自定义 cron（默认 04:00，避开 03:12 safereboot），内容可选 config/Docker/opt/IPTV/自定义路径，保留份数、位置、排除；增加 1GB 空间检查、`/var/run/router-backup.lock` 锁与 stale 锁恢复；safereboot 检测到备份锁会等待/放弃重启。LuCI 页面已接入。
+- **通知 v3（2026-12-07）**：支持 Mattermost/Slack/Discord/飞书/钉钉/Gotify/ntfy/自定义模板，自定义 Header/代理；2xx + 错误体（errcode/code/ok=false）判失败并入队；`notify.log` 5MB 轮转。LuCI 页面已接入。
+- **P0（2026-12-07）**：ttyd 冷启动/WAN 抖动由 `/etc/hotplug.d/iface/99-ttyd` 自动重启；QuickStart 防火墙 include 预注册；OpenClash include 缺失文件清理；`logdir/channel_sync/netguard/usb-mode/safereboot` 识别 `/mnt/sda1`。
 - 真机 USB 备份：`/mnt/sd/s20p-backup-20261207/`（pre/post-migration、openclash、docker、sysupgrade、SHA256SUMS）。
 
 ## 3. P1：建议一起做

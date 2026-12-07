@@ -1,0 +1,11 @@
+#!/bin/sh /etc/rc.common
+# OpenClash's firewall include points at /var/etc/openclash.include. /var is
+# tmpfs, so create an empty file on every boot to avoid fw4 "unreachable path"
+# warnings when OpenClash is disabled; OpenClash overwrites it when enabled.
+START=99
+STOP=10
+
+start() {
+	mkdir -p /var/etc
+	[ -e /var/etc/openclash.include ] || : >/var/etc/openclash.include
+}
