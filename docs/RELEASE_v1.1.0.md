@@ -5,10 +5,10 @@
 | 项目 | 值 |
 |---|---|
 | 版本 | `v1.1.0` |
-| 构建时间 | `2026-12-08 11:53:27 CST` |
-| Git 提交 | `20e7d61` |
+| 构建时间 | `2026-12-08 15:54:49 CST` |
+| Git 提交 | `5ae8e9a` |
 | 镜像 | `firmware/immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin` |
-| SHA256 | `e1642e87c44e9dee32ef904fb23d75870880208761484dd10e3aa48305567e35` |
+| SHA256 | `8dbb94649a5d26969b86d3afb88ac6a9bff831f1517887947be3b31b349a106d` |
 | 上游基线 | ImmortalWRT `2800922`，内核 `6.18.60` |
 | 目标板 | `supergateway_s20p`（mediatek/filogic） |
 
@@ -47,7 +47,7 @@ manifest 中无 `mwan3` / `wanb`，符合单 WAN 决策。
 - LuCI 全量巡检：123 个页面 HTTP 200，无致命页面异常
 - 关键页面交互/回滚：备份、恢复、通知、USB、ttyd、Tailscale、Aria2、Samba、Docker、frp、DHCP、防火墙等 PASS
 - 关键页面连续刷新 3 次：15 个页面全部 PASS，服务稳定，无 fatal 日志
-- 版本运行时断言：`DISTRIB_DESCRIPTION='S20P v1.1.0 (2026-12-08 11:53:27 CST, git 20e7d61)'`
+- 版本运行时断言：`DISTRIB_DESCRIPTION='S20P v1.1.0 (2026-12-08 15:54:49 CST, git 5ae8e9a)'`
 - `s20p-version`、BusyBox `hostname`、双守护均验证通过
 
 详细记录：`docs/LUCI_UI_TEST.md`、`docs/BACKUP.md`、`docs/NOTIFY.md`。
@@ -59,6 +59,7 @@ manifest 中无 `mwan3` / `wanb`，符合单 WAN 决策。
 - SMB 调优未做，真机有线写入已验证正常
 - 完整恢复是覆盖式：备份后新增的文件不会删除；Docker 镜像层不在备份内
 - OpenClash 实际启用需要订阅配置；Tailscale 登录态需要真机凭据
+- LuCI 页脚仍显示上游 LuCI 版本字样（`ImmortalWRT SNAPSHOT`），设备版本以 `s20p-version` 和系统信息中的 `DISTRIB_DESCRIPTION` 为准
 - 通知加签依赖镜像内 `openssl-util`
 
 ## 6. 刷机前必做

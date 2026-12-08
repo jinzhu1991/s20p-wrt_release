@@ -2,7 +2,7 @@
 
 更新时间：2026-12-08  
 测试环境：模拟器 preset `clx-s20p-v102`，LuCI `127.0.0.1:28080`，Playwright + Chrome 真实浏览器交互  
-测试基线：v1.1.0 候选镜像 `3e4555bb…` + 热修复文件；最终镜像 `e1642e87…` 已重跑关键 UI 回归
+测试基线：v1.1.0 候选镜像 `3e4555bb…` + 热修复文件；最终镜像 `8dbb9464…`（git `5ae8e9a`）已重跑关键 UI 回归与 L0-03 升级模拟
 
 > 说明：本轮全部配置操作均通过 LuCI 页面完成；SSH/UCI 只用于读取结果和核对服务状态。真机仅做只读页面核对，没有修改配置。
 
@@ -68,9 +68,9 @@
 
 ## 5. 最终镜像复验
 
-最终镜像 `e1642e87c44e9dee32ef904fb23d75870880208761484dd10e3aa48305567e35`（git `20e7d61`）：
+最终镜像 `8dbb94649a5d26969b86d3afb88ac6a9bff831f1517887947be3b31b349a106d`（git `5ae8e9a`）：
 
-- `s20p-version` 显示 `VERSION=v1.1.0`、`BUILD_DATE=2026-12-08 11:53:27 CST`、`GIT_COMMIT=20e7d61`
+- `s20p-version` 显示 `VERSION=v1.1.0`、`BUILD_DATE=2026-12-08 15:54:49 CST`、`GIT_COMMIT=5ae8e9a`
 - `/etc/openwrt_release` 运行时版本描述保留完整构建时间与 git commit
 - BusyBox `hostname` applet 可用
 - 双守护启动正常，冒烟 `PASS=47 FAIL=0`
