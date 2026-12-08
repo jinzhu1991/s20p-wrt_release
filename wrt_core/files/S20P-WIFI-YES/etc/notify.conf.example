@@ -19,6 +19,8 @@
 #               WEBHOOK_TEMPLATE='{"chat_id":"123","text":"{message_json}"}'
 WEBHOOK_URL=''
 WEBHOOK_FORMAT='auto'
+# DingTalk 加签 / Feishu 签名校验的密钥；留空按普通 Webhook 发送
+WEBHOOK_SECRET=''
 
 # Only for generic: placeholders {message} {message_json} {level} {tag} {time} {host}
 WEBHOOK_TEMPLATE=''

@@ -606,6 +606,12 @@ DOCKER_STACK_PATCHES_ENABLED="$DOCKER_STACK_PATCHES_ENABLED" \
     HONK_PACKAGES_ENABLED="$HONK_PACKAGES_ENABLED" \
     "$BASE_PATH/update.sh" "$REPO_URL" "$REPO_BRANCH" "$BUILD_DIR" "$COMMIT_HASH"
 
+# 写入本次发布的版本/构建时间/git commit（供 LuCI 和 s20p-version 使用）。
+if [[ -x "$BASE_PATH/tools/stamp-release.sh" ]]; then
+    S20P_VERSION="${S20P_VERSION:-v1.1.0}" "$BASE_PATH/tools/stamp-release.sh" "$Dev" || \
+        echo "警告：stamp-release.sh 执行失败，继续使用原版本信息" >&2
+fi
+
 # 机型 files 覆盖层：wrt_core/files/<机型名>/ → 构建树 files/
 # 先清空，避免上一次构建残留的已删除文件（例如旧的 wanb/mwan3 脚本）混入镜像。
 if [[ -d "$BASE_PATH/files/$Dev" ]]; then

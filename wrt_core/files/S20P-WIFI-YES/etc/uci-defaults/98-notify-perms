@@ -1,0 +1,4 @@
+#!/bin/sh
+# The notification config may contain webhook tokens/signing secrets.
+[ -f /etc/notify.conf ] && chmod 600 /etc/notify.conf
+exit 0

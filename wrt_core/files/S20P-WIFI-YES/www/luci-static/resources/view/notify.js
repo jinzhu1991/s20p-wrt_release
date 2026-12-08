@@ -43,6 +43,7 @@ function build(o) {
 		'WEBHOOK_TEMPLATE=' + quote(o.template) + '\n' +
 		'WEBHOOK_HEADERS=' + quote(o.headers) + '\n' +
 		'WEBHOOK_PROXY=' + quote(o.proxy) + '\n' +
+		'WEBHOOK_SECRET=' + quote(o.secret) + '\n' +
 		'GAP=' + (parseInt(o.gap, 10) || 900) + '\n' +
 		'GAP_CRIT=' + (parseInt(o.crit, 10) || 3600) + '\n';
 }
@@ -75,6 +76,10 @@ return view.extend({
 			type: 'text', value: cfg.WEBHOOK_PROXY || '',
 			placeholder: 'http://127.0.0.1:7890（可留空）', style: 'width:100%'
 		});
+		var secret = E('input', {
+			type: 'password', value: cfg.WEBHOOK_SECRET || '',
+			placeholder: '钉钉加签 / 飞书签名校验的密钥（可留空）', style: 'width:100%'
+		});
 		var gap = E('input', { type: 'number', value: cfg.GAP || '900', min: '0', style: 'width:12em' });
 		var crit = E('input', { type: 'number', value: cfg.GAP_CRIT || '3600', min: '0', style: 'width:12em' });
 		var status = E('p', { class: 'cbi-value-description' },
@@ -87,6 +92,7 @@ return view.extend({
 				template: (template.value || '').replace(/\r?\n/g, ' '),
 				headers: headers.value,
 				proxy: proxy.value,
+				secret: secret.value,
 				gap: gap.value,
 				crit: crit.value
 			}), 384);
@@ -141,6 +147,12 @@ return view.extend({
 				E('div', { class: 'cbi-value' }, [
 					E('label', { class: 'cbi-value-title' }, _('代理')),
 					E('div', { class: 'cbi-value-field' }, proxy)
+				]),
+				E('div', { class: 'cbi-value' }, [
+					E('label', { class: 'cbi-value-title' }, _('签名密钥')),
+					E('div', { class: 'cbi-value-field' }, [ secret,
+						E('div', { class: 'cbi-value-description' },
+							_('钉钉“加签”或飞书“签名校验”的密钥；留空则按普通 Webhook 发送。')) ])
 				]),
 				E('div', { class: 'cbi-value' }, [
 					E('label', { class: 'cbi-value-title' }, _('WARN 防抖（秒）')),

@@ -197,9 +197,20 @@ function action_index()
 		if cfg.dir ~= "" and file:sub(1, #cfg.dir + 1) == cfg.dir .. "/" and file:match("%.tar%.gz$") then
 			file = file:gsub("'", "'\\''")
 			local packages = http.formvalue("packages") == "1"
-			local mode = packages and "--packages " or ""
+			local want_data = http.formvalue("data") == "1"
+			local mode = ""
+			if want_data then mode = mode .. "--full " end
+			if packages then mode = mode .. "--packages " end
 			sys.call("(/usr/sbin/router-restore " .. mode .. "'" .. file .. "' >/tmp/routerrestore.out 2>&1) &")
-			msg = packages and "已开始恢复配置和软件包，设备将在完成后重启" or "已开始恢复配置，设备将在约 5 秒后重启"
+			if want_data and packages then
+				msg = "已开始恢复配置、数据和软件包，设备将在完成后重启"
+			elseif want_data then
+				msg = "已开始恢复配置和数据（/opt、Docker 卷等），设备将在完成后重启"
+			elseif packages then
+				msg = "已开始恢复配置和软件包，设备将在完成后重启"
+			else
+				msg = "已开始恢复配置，设备将在约 5 秒后重启"
+			end
 		else
 			msg = "非法的备份文件"
 		end

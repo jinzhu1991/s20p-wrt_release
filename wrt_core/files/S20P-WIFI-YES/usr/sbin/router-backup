@@ -144,7 +144,7 @@ do_run() {
 		mkdir "$LOCKDIR" 2>/dev/null || { log "cannot acquire backup lock"; exit 1; }
 	fi
 	echo $$ >"$LOCKDIR/pid"
-	trap 'rm -rf "$LOCKDIR" 2>/dev/null' EXIT
+	trap 'rm -rf "$LOCKDIR" 2>/dev/null; rm -f /s20p-backup.manifest' EXIT
 
 	# Require at least 1 GB free so a large include (Docker/opt) cannot fill the disk.
 	local free_kb
@@ -156,7 +156,7 @@ do_run() {
 	fi
 
 	local dir="$target/$subdir"
-	local host ts file tmp tmpfile list rel excludes p d r
+	local host ts file tmp tmpfile list rel excludes p d r data_paths mode
 	host=$(cat /proc/sys/kernel/hostname 2>/dev/null || echo router)
 	ts=$(date +%Y%m%d-%H%M%S)
 	file="config-$host-$ts.tar.gz"
@@ -215,9 +215,44 @@ EOF
 		if [ -e "/$d" ]; then echo "$d" >>"$list"; else log "skip missing include: $p"; fi
 	done
 
-	# Deduplicate, drop empties
-	sort -u "$list" | sed '/^$/d' >"$tmp/list.uniq"
+	# Deduplicate, drop empties, and drop paths covered by a parent entry
+	# (e.g. opt/docker and opt/share/iptv are already inside opt).
+	sort -u "$list" | sed '/^$/d' | awk '
+		{ line[NR] = $0 }
+		END {
+			for (i = 1; i <= NR; i++) {
+				covered = 0
+				for (j = 1; j <= NR; j++)
+					if (i != j && index(line[i], line[j] "/") == 1) { covered = 1; break }
+				if (!covered) print line[i]
+			}
+		}' >"$tmp/list.uniq"
 	mv "$tmp/list.uniq" "$list"
+
+	# Non-config data paths that a --full restore should extract.
+	data_paths=""
+	if [ "$include_docker" = "1" ]; then
+		r=$(docker_root)
+		d=$(normalize_path "$r" 2>/dev/null) && data_paths="$data_paths $d"
+	fi
+	[ "$include_opt" = "1" ] && data_paths="$data_paths opt"
+	[ "$include_iptv" = "1" ] && data_paths="$data_paths opt/share/iptv"
+	for p in $include_paths; do
+		case "$p" in /*) ;; *) continue ;; esac
+		d=$(normalize_path "$p" 2>/dev/null) || continue
+		[ -e "/$d" ] && data_paths="$data_paths $d"
+	done
+	# "opt" already covers opt/docker and opt/share/iptv; collapse duplicates.
+	case " $data_paths " in *" opt "*) data_paths="opt" ;; esac
+	data_paths=$(printf '%s\n' $data_paths | sort -u | tr '\n' ' ')
+	data_paths=$(echo $data_paths)
+	if [ "$include_config" = "1" ] && [ -n "$data_paths" ]; then
+		mode=mixed
+	elif [ "$include_config" = "1" ]; then
+		mode=config
+	else
+		mode=data
+	fi
 
 	# Built-in excludes (re-downloadable data)
 	cat >>"$excludes" <<'EOF'
@@ -240,6 +275,7 @@ EOF
 	if [ "$dry" = "1" ]; then
 		echo "target=$target/$subdir"
 		echo "include_config=$include_config include_docker=$include_docker include_opt=$include_opt include_iptv=$include_iptv"
+		echo "mode=$mode data_paths=$data_paths"
 		echo "--- files ---"
 		cat "$list"
 		echo "--- excludes ---"
@@ -250,10 +286,21 @@ EOF
 
 	mkdir -p "$dir" || { log "cannot create $dir"; exit 1; }
 	tmpfile="$dir/.$file.tmp.$$"
-	trap 'rm -rf "$LOCKDIR" 2>/dev/null; rm -rf "$tmp"; rm -f "$tmpfile"' EXIT
+	trap 'rm -rf "$LOCKDIR" 2>/dev/null; rm -rf "$tmp"; rm -f "$tmpfile"; rm -f /s20p-backup.manifest' EXIT
+
+	{
+		echo "S20P_BACKUP=1"
+		echo "MODE=$mode"
+		echo "DATA_PATHS=$data_paths"
+		echo "INCLUDES=config=$include_config,docker=$include_docker,opt=$include_opt,iptv=$include_iptv"
+		echo "VERSION=$(sed -n 's/^DISTRIB_DESCRIPTION=//p' /etc/openwrt_release 2>/dev/null | tr -d '\"')"
+		echo "DATE=$ts"
+	} >/s20p-backup.manifest
+	grep -qx 's20p-backup.manifest' "$list" || echo 's20p-backup.manifest' >>"$list"
 
 	tar --exclude-from="$excludes" -czf "$tmpfile" -C / -T "$list" 2>/dev/null \
 		|| { log "tar failed"; exit 1; }
+	rm -f /s20p-backup.manifest
 	tar -tzf "$tmpfile" >"$tmp/archive.list" 2>/dev/null \
 		|| { log "archive verification failed"; exit 1; }
 
@@ -273,7 +320,8 @@ EOF
 	{
 		echo "host=$host"
 		echo "date=$ts"
-		echo "mode=$([ "$include_config" = "1" ] && echo config || echo data)"
+		echo "mode=$mode"
+		echo "data_paths=$data_paths"
 		echo "includes=config=$include_config,docker=$include_docker,opt=$include_opt,iptv=$include_iptv"
 		echo "version=$(sed -n 's/^DISTRIB_DESCRIPTION=//p' /etc/openwrt_release 2>/dev/null | tr -d '\"')"
 		echo "release=$(sed -n 's/^DISTRIB_RELEASE=//p' /etc/openwrt_release 2>/dev/null | tr -d '\"')"

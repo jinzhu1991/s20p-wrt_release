@@ -1,7 +1,8 @@
 # 定时备份配置说明（S20P）
 
-更新时间：2026-12-07
-实现：`/usr/sbin/router-backup`（v2）+ LuCI `系统 → 定时备份`
+更新时间：2026-12-08
+实现：`/usr/sbin/router-backup`（v3）+ `/usr/sbin/router-restore` + LuCI `系统 → 定时备份`
+默认模板：`/etc/config/backup`（含注释说明，首次刷机即可参考）
 
 ## 1. 可配置项
 
@@ -57,19 +58,43 @@
 - `enabled=0` 时只删除，不添加；
 - 自定义 cron 只允许数字、`*`、`,`、`/`、`-`，必须是 5 段。
 
-## 6. 恢复的限制（重要）
+## 6. 恢复（自动解包，无需手工）
 
-- LuCI 的“恢复”使用 `router-restore`，只恢复 **系统配置**（`sysupgrade -r`）；
-- 如果备份包含 `/opt/docker`、`/opt` 或自定义路径，**不能**用一键恢复还原这些数据；
-- 需要时手动解包：
+备份归档内写入 `/s20p-backup.manifest`，记录 `MODE` 和 `DATA_PATHS`；恢复脚本据此自动判断并解包数据。
+
+LuCI“已有备份”里勾选 **同时恢复数据（/opt、Docker 卷等）** 即可；命令行：
 
 ```sh
-tar -tzf /mnt/sd/router-backup/config-xxx.tar.gz | grep '^opt/'
-tar -xzf /mnt/sd/router-backup/config-xxx.tar.gz -C / opt
+# 只校验（校验和、路径安全、数据清单）
+/usr/sbin/router-restore --check /mnt/sd/router-backup/config-xxx.tar.gz
+
+# 仅系统配置（旧行为）
+/usr/sbin/router-restore /mnt/sd/router-backup/config-xxx.tar.gz
+
+# 系统配置 + 数据（/opt、Docker 卷、IPTV、自定义路径）
+/usr/sbin/router-restore --full /mnt/sd/router-backup/config-xxx.tar.gz
+
+# 配置 + 数据 + 补装缺失软件（需联网）
+/usr/sbin/router-restore --full --packages /mnt/sd/router-backup/config-xxx.tar.gz
+
+# 只恢复数据，不动系统配置
+/usr/sbin/router-restore --data /mnt/sd/router-backup/config-xxx.tar.gz
 ```
 
-- 恢复前先停 Docker/Samba/aria2，避免文件被占用；
-- 跨设备型号/架构的配置恢复会被 `router-restore` 拒绝，这是保护，不是故障。
+执行顺序与保护：
+
+1. 校验 `.sha256`、归档路径（拒绝绝对路径和 `..`）、设备型号；
+2. 配置恢复前自动生成 `/tmp/pre-restore-*.tar.gz`；
+3. 数据恢复前停止 `dockerd`、`samba4`、`aria2`、`nlbwmon`，避免写入中的文件被覆盖；
+4. 只解包清单中的 `DATA_PATHS`，数据归档里的 `etc/`、`usr/`、`lib/` 等系统路径会被拒绝；
+5. 完成后 `sync` 并重启（5 秒倒计时）。
+
+注意：
+
+- 数据恢复是**覆盖式**：备份中有的文件会还原，备份后新增的文件不会删除；需要“完全一致”时请先清理对应目录；
+- Docker 镜像层本来就不在备份内，恢复后首次启动容器可能需要重新拉取镜像；
+- 跨设备型号/架构的恢复会被拒绝，这是保护，不是故障；
+- 旧版（v1.1.0 之前）备份没有 manifest，`--full` 会自动退化为“只恢复系统配置”。
 
 ## 7. 验证
 

@@ -1,11 +1,40 @@
 #!/bin/sh /etc/rc.common
-# OpenClash's firewall include points at /var/etc/openclash.include. /var is
-# tmpfs, so create an empty file on every boot to avoid fw4 "unreachable path"
-# warnings when OpenClash is disabled; OpenClash overwrites it when enabled.
+# Keep the OpenClash firewall include consistent with OpenClash's state.
+#
+# OpenClash ships a firewall include pointing at /var/etc/openclash.include.
+# When OpenClash is disabled that file is removed by OpenClash's own cleanup,
+# which makes fw4 log "unreachable path" on every reload. This service runs
+# late (and re-checks for 30s) so it wins that race:
+#   - OpenClash enabled: ensure the include section and an empty file exist
+#   - OpenClash disabled: remove the include section, so fw4 has no bad path
 START=99
 STOP=10
 
 start() {
-	mkdir -p /var/etc
-	[ -e /var/etc/openclash.include ] || : >/var/etc/openclash.include
+	(
+		i=0
+		while [ "$i" -lt 6 ]; do
+			if [ "$(uci -q get openclash.config.enable 2>/dev/null)" = "1" ]; then
+				mkdir -p /var/etc
+				[ -e /var/etc/openclash.include ] || : >/var/etc/openclash.include
+				if ! uci -q get firewall.openclash >/dev/null 2>&1; then
+					uci set firewall.openclash=include
+					uci set firewall.openclash.type='script'
+					uci set firewall.openclash.path='/var/etc/openclash.include'
+					uci commit firewall
+					logger -t openclash-include "re-added firewall include"
+				fi
+			else
+				if uci -q get firewall.openclash >/dev/null 2>&1; then
+					uci delete firewall.openclash
+					uci commit firewall
+					fw4 reload >/dev/null 2>&1
+					logger -t openclash-include "removed firewall include (openclash disabled)"
+				fi
+				rm -f /var/etc/openclash.include
+			fi
+			sleep 5
+			i=$((i + 1))
+		done
+	) &
 }

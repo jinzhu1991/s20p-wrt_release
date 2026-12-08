@@ -1,46 +1,128 @@
 #!/bin/sh
-# Restore config from a router-backup archive.
-#   --check <archive>     validate archive and optional checksum
-#   <archive>             restore config and reboot
-#   --packages <archive>  also reinstall missing non-base packages, same board only
-usage() { echo "usage: $0 [--check|--packages] <config-*.tar.gz>"; exit 1; }
-mode=""
-case "$1" in
-	--check|--packages) mode="$1"; shift ;;
-esac
+# Restore from a router-backup archive.
+#
+#   --check <archive>              validate archive, checksum and contents
+#   <archive>                      restore system config, then reboot
+#   --packages <archive>           config + reinstall missing packages
+#   --full <archive>               config + data (/opt, Docker volumes, IPTV)
+#   --full --packages <archive>    config + data + packages
+#   --data <archive>               data only (no config)
+#
+# The archive created by router-backup v2 contains /s20p-backup.manifest with
+# MODE= and DATA_PATHS=. Data paths are extracted automatically by --full /
+# --data; no manual untar is required.
+usage() {
+	echo "usage: $0 [--check] [--full|--data] [--packages] <config-*.tar.gz>" >&2
+	exit 1
+}
+mode_check=0
+do_config=1
+do_data=0
+do_packages=0
+while [ $# -gt 1 ]; do
+	case "$1" in
+		--check) mode_check=1; shift ;;
+		--full) do_data=1; shift ;;
+		--data) do_data=1; do_config=0; shift ;;
+		--packages) do_packages=1; shift ;;
+		--config) do_config=1; do_data=0; shift ;;
+		--yes|-y) shift ;;
+		--*) usage ;;
+		*) break ;;
+	esac
+done
 f="$1"
 [ -n "$f" ] && [ -f "$f" ] || usage
 
 tmp=$(mktemp) || exit 1
 trap 'rm -f "$tmp"' EXIT
-tar -tzf "$f" > "$tmp" 2>/dev/null || { echo "invalid or truncated archive"; exit 1; }
-grep -qx "etc/config/network" "$tmp" || {
-	echo "not a valid config backup (etc/config/network missing)"; exit 1; }
+tar -tzf "$f" >"$tmp" 2>/dev/null || { echo "invalid or truncated archive"; exit 1; }
 if grep -Eq '(^/|(^|/)\.\.(/|$))' "$tmp"; then
 	echo "unsafe archive path rejected"; exit 1
 fi
 
-sha_file="$f.sha256"
-if [ -f "$sha_file" ] && command -v sha256sum >/dev/null 2>&1; then
-	(cd "$(dirname "$f")" && sha256sum -c "$(basename "$sha_file")") || {
-		echo "backup checksum mismatch"; exit 1; }
-fi
-[ "$mode" = "--check" ] && { echo "OK: $f"; wc -l < "$tmp"; exit 0; }
+# Manifest is written by router-backup v2. Older archives only have config.
+manifest=$(tar -xzOf "$f" s20p-backup.manifest 2>/dev/null || true)
+arch_mode=$(printf '%s\n' "$manifest" | sed -n 's/^MODE=//p' | head -1)
+data_paths=$(printf '%s\n' "$manifest" | sed -n 's/^DATA_PATHS=//p' | head -1)
 
 stem=$(basename "$f" .tar.gz)
 stem=${stem#config-}
 dir=$(dirname "$f")
 meta="$dir/meta-$stem.txt"
 get_meta() { [ -f "$meta" ] && sed -n "s/^$1=//p" "$meta" | head -1; }
-saved_board=$(get_meta board)
-curr_board=$(ubus call system board 2>/dev/null | jsonfilter -e '@.board_name' 2>/dev/null)
-if [ -n "$saved_board" ] && [ -n "$curr_board" ] && [ "$saved_board" != "$curr_board" ]; then
-	echo "backup board '$saved_board' does not match this device '$curr_board'; refusing config restore"
+[ -z "$data_paths" ] && data_paths=$(get_meta data_paths)
+[ -z "$arch_mode" ] && arch_mode=$(get_meta mode)
+
+has_config=0
+grep -qx "etc/config/network" "$tmp" && has_config=1
+
+if [ "$do_config" = "1" ] && [ "$has_config" != "1" ]; then
+	echo "archive has no system config (etc/config/network missing); use --data" >&2
+	exit 1
+fi
+if [ "$mode_check" = "1" ] && [ "$has_config" != "1" ] && [ -z "$data_paths" ]; then
+	echo "not a valid backup (no config and no data manifest)" >&2
 	exit 1
 fi
 
-list=""
-if [ "$mode" = "--packages" ]; then
+sha_file="$f.sha256"
+if [ -f "$sha_file" ] && command -v sha256sum >/dev/null 2>&1; then
+	(cd "$dir" && sha256sum -c "$(basename "$sha_file")") || {
+		echo "backup checksum mismatch"; exit 1; }
+fi
+
+# Sanitise DATA_PATHS and keep only entries that really exist in the archive.
+clean_paths=""
+for p in $data_paths; do
+	p=${p#/}
+	p=${p%/}
+	case "$p" in
+		''|.|..|*..*|*[!A-Za-z0-9._/-]*)
+			echo "skip unsafe data path: $p" >&2
+			continue ;;
+	esac
+	# Never let a data archive overwrite the running system.
+	case "$p" in
+		etc|etc/*|usr|usr/*|lib|lib/*|bin|bin/*|sbin|sbin/*|www|www/*|\
+		var|var/*|rom|rom/*|dev|dev/*|proc|proc/*|sys|sys/*|tmp|tmp/*|run|run/*)
+			echo "skip system path in data archive: $p" >&2
+			continue ;;
+	esac
+	if ! awk -v p="$p" '$0 == p || index($0, p "/") == 1 { found=1; exit } END { exit(found ? 0 : 1) }' "$tmp"; then
+		echo "data path not in archive, skipped: $p" >&2
+		continue
+	fi
+	clean_paths="$clean_paths $p"
+done
+clean_paths=$(echo $clean_paths)
+
+if [ "$do_data" = "1" ] && [ -z "$clean_paths" ]; then
+	if [ "$do_config" = "1" ] && [ "$arch_mode" != "data" ] && [ "$arch_mode" != "mixed" ]; then
+		echo "archive has no data paths; restoring system config only" >&2
+		do_data=0
+	else
+		echo "archive contains no restorable data paths" >&2
+		exit 1
+	fi
+fi
+
+if [ "$mode_check" = "1" ]; then
+	echo "OK: $f"
+	echo "config=$has_config data=${clean_paths:-none} mode=${arch_mode:-unknown}"
+	exit 0
+fi
+
+# Refuse cross-device restores. Metadata is absent on old archives, so only
+# enforce the check when we actually know the saved board.
+saved_board=$(get_meta board)
+curr_board=$(ubus call system board 2>/dev/null | jsonfilter -e '@.board_name' 2>/dev/null)
+if [ -n "$saved_board" ] && [ -n "$curr_board" ] && [ "$saved_board" != "$curr_board" ]; then
+	echo "backup board '$saved_board' does not match this device '$curr_board'; refusing restore"
+	exit 1
+fi
+
+if [ "$do_packages" = "1" ]; then
 	list="$dir/packages-$stem.txt"
 	if [ ! -f "$list" ] || [ ! -f "$meta" ]; then
 		echo "package manifest or metadata missing; refusing package restore"
@@ -55,10 +137,33 @@ if [ "$mode" = "--packages" ]; then
 	fi
 fi
 
-sysupgrade -b "/tmp/pre-restore-$(date +%Y%m%d-%H%M%S).tar.gz" 2>/dev/null
-sysupgrade -r "$f" || { echo "config restore failed"; exit 1; }
+if [ "$do_config" = "1" ]; then
+	sysupgrade -b "/tmp/pre-restore-$(date +%Y%m%d-%H%M%S).tar.gz" 2>/dev/null
+fi
 
-if [ "$mode" = "--packages" ]; then
+# Stop writers before touching live data. dockerd also tears down containers.
+if [ "$do_data" = "1" ]; then
+	for svc in dockerd samba4 aria2 nlbwmon; do
+		[ -x "/etc/init.d/$svc" ] && /etc/init.d/$svc stop >/dev/null 2>&1
+	done
+	sleep 1
+	echo "restoring data: $clean_paths"
+	# shellcheck disable=SC2086
+	if ! tar -xzf "$f" -C / $clean_paths; then
+		echo "data restore failed; restarting stopped services" >&2
+		for svc in dockerd samba4 aria2 nlbwmon; do
+			[ -x "/etc/init.d/$svc" ] && /etc/init.d/$svc start >/dev/null 2>&1
+		done
+		exit 1
+	fi
+	sync
+fi
+
+if [ "$do_config" = "1" ]; then
+	sysupgrade -r "$f" || { echo "config restore failed"; exit 1; }
+fi
+
+if [ "$do_packages" = "1" ]; then
 	fail=0
 	while IFS= read -r pkg; do
 		case "$pkg" in
@@ -76,6 +181,10 @@ if [ "$mode" = "--packages" ]; then
 	echo "package restore finished; failed packages=$fail"
 fi
 
-echo "config restored. Rebooting in 5 seconds (Ctrl-C to cancel)..."
+if [ "$do_data" = "1" ]; then
+	echo "restore complete (config=$do_config data=$clean_paths). Rebooting in 5 seconds (Ctrl-C to cancel)..."
+else
+	echo "config restored. Rebooting in 5 seconds (Ctrl-C to cancel)..."
+fi
 sleep 5
 reboot

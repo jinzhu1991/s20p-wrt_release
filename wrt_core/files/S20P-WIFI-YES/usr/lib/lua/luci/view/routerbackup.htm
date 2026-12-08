@@ -138,10 +138,13 @@
 			<td class="td"><%=os.date("%Y-%m-%d %H:%M", b.mtime)%></td>
 			<td class="td">
 				<form method="post" action="<%=url('admin/system/routerbackup')%>" style="margin:0;"
-					onsubmit="return confirm('确定用该备份覆盖当前配置并重启？');">
+					onsubmit="return confirm('确定用该备份覆盖当前配置' + (this.elements.data.checked ? '和数据（/opt、Docker 卷等）' : '') + '并重启？');">
 					<input type="hidden" name="action" value="restore" />
 					<input type="hidden" name="file" value="<%=esc(b.path)%>" />
 					<input type="hidden" name="token" value="<%=token%>" />
+					<label title="自动解包备份内的 /opt、Docker 卷、IPTV 等数据；恢复前会停止 Docker/Samba/aria2">
+						<input type="checkbox" name="data" value="1" /> 同时恢复数据（/opt、Docker 卷等）
+					</label><br />
 					<label title="仅适用于同一设备型号和架构；需要可用软件源，内核和驱动包不会安装">
 						<input type="checkbox" name="packages" value="1" /> 同时恢复缺失软件（需要联网）
 					</label>

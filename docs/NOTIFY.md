@@ -19,6 +19,8 @@
 
 ## 2. 快速配置
 
+镜像自带 `/etc/notify.conf` 默认模板（含注释和示例，权限 600），可直接编辑或经 LuCI 保存。
+
 LuCI → **系统 → 通知渠道**：
 
 1. 填 Webhook URL；
@@ -69,6 +71,41 @@ WEBHOOK_TEMPLATE='{"chat_id":"123456","text":"{message_json}"}'
 WEBHOOK_HEADERS='Authorization: Bearer xxxx;X-Source: s20p'
 ```
 
+## 3.1 钉钉加签 / 飞书签名
+
+镜像已内置签名支持，不需要第三方脚本。给对应服务填 `WEBHOOK_SECRET` 即可：
+
+| 平台 | 签名方式 | 需要配置 |
+|---|---|---|
+| 钉钉 | URL 追加 `timestamp` + `sign`（HMAC-SHA256 + Base64，毫秒时间戳） | `WEBHOOK_SECRET` = 机器人“加签”密钥 |
+| 飞书 | body 增加 `timestamp` + `sign`（HMAC-SHA256 + Base64，秒时间戳） | `WEBHOOK_SECRET` = 机器人“签名校验”密钥 |
+
+实现细节（便于排障）：
+
+```text
+string_to_sign = timestamp + "\n" + secret
+sign = Base64(HMAC-SHA256(key=secret, data=string_to_sign))
+```
+
+- 依赖 `/usr/bin/openssl`（`openssl-util` 已内置）；
+- 签名失败（缺 openssl/密钥错误）会记为 `webhook=sign-error` 并进入队列，不会静默成功；
+- 钉钉的 `sign` 会做 URL 编码（`+` `/` `=`）；
+- 钉钉/飞书如果**没开**加签，`WEBHOOK_SECRET` 留空，按普通 Webhook 发送。
+
+LuCI 页面“签名密钥”字段就是 `WEBHOOK_SECRET`，密码框显示；CLI 示例：
+
+```sh
+WEBHOOK_URL='https://oapi.dingtalk.com/robot/send?access_token=xxx'
+WEBHOOK_FORMAT='dingtalk'
+WEBHOOK_SECRET='SECxxxxxxxx'
+```
+
+```sh
+WEBHOOK_URL='https://open.feishu.cn/open-apis/bot/v2/hook/xxx'
+WEBHOOK_FORMAT='feishu'
+WEBHOOK_SECRET='xxxxxxxx'
+```
+
 ## 4. 失败判断与队列
 
 - HTTP 2xx **且** 响应体不含错误（`errcode`/`code` 非 0、`ok=false`、`success=false`）才算成功；
@@ -79,8 +116,8 @@ WEBHOOK_HEADERS='Authorization: Bearer xxxx;X-Source: s20p'
 
 ## 5. 已知限制（必须知道）
 
-1. **钉钉“加签”**：本实现只发关键词/IP 白名单模式的简单 JSON；开启加签后需要 `timestamp`+`sign`，会失败。请在钉钉机器人里选“自定义关键词”或“IP 地址段”，不要开加签。
-2. **飞书签名校验**：同理，开启签名校验会失败；请关闭签名校验或改用“自定义模板”自行计算签名（当前脚本不做签名）。
+1. **钉钉“加签”**：已支持，填 `WEBHOOK_SECRET` 即可（见 3.1）；不填则按关键词/IP 白名单模式发送。
+2. **飞书签名校验**：已支持，填 `WEBHOOK_SECRET` 即可（见 3.1）；不填则按普通机器人发送。
 3. **消息长度**：Slack/Discord/飞书对单条长度有限制，超长会被平台拒绝或截断；建议消息控制在 2000 字符内。
 4. **代理**：路由器访问外网 webhook 需要代理时，填 `WEBHOOK_PROXY`（如 `http://127.0.0.1:7890`）。
 5. **URL 自动识别**：自建 Mattermost 路径不一定是 `/hooks/`，识别不到时请手动选 `mattermost` 或 `generic`。

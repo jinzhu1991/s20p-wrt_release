@@ -1,3 +1,12 @@
+# S20P 定时备份默认模板（UCI 注释仅作说明，不影响解析）
+#
+# 周期：daily / weekly / monthly / custom；默认每天 04:00，避开 03:12 safereboot。
+# 备份运行时会创建 /var/run/router-backup.lock，safereboot 检测到锁会等待/放弃重启。
+# 内容：include_config=系统配置；include_docker=Docker 卷/配置（排除镜像层）；
+#       include_opt=/opt（自动排除 Docker）；include_iptv=/opt/share/iptv；
+#       include_paths=额外绝对路径（空格分隔）。
+# 位置：target 留空自动选第一个已挂载的 /mnt/*；subdir 为子目录；keep=保留份数。
+# 排除：exclude 每行一个相对 / 的路径/通配符。
 config backup 'main'
 	option enabled '0'
 	option target ''

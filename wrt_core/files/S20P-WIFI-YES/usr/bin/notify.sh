@@ -26,6 +26,7 @@ WEBHOOK_TEMPLATE=
 WEBHOOK_HEADERS=
 WEBHOOK_CONTENT_TYPE=
 WEBHOOK_PROXY=
+WEBHOOK_SECRET=
 GAP=900
 GAP_CRIT=3600
 QUEUE_MAX=50
@@ -67,6 +68,17 @@ sed_repl() {
 	printf '%s' "$1" | sed 's/[&\\|]/\\&/g'
 }
 
+hmac_b64() {
+	# $1 = string to sign, $2 = secret
+	command -v openssl >/dev/null 2>&1 || return 1
+	printf '%s' "$1" | openssl dgst -sha256 -hmac "$2" -binary 2>/dev/null | openssl base64 -A
+}
+
+urlencode_b64() {
+	# base64 -> URL-safe query value (+ / = must be percent-encoded)
+	printf '%s' "$1" | sed 's/+/%2B/g; s|/|%2F|g; s/=/ %3D/g' | tr -d ' '
+}
+
 detect_format() {
 	case "$WEBHOOK_URL" in
 		*hooks.slack.com*) echo slack ;;
@@ -82,6 +94,7 @@ detect_format() {
 
 build_body() {
 	local msg="$1" esc esc_title tpl fmt
+	POST_URL=$WEBHOOK_URL
 	esc=$(json_escape "$msg")
 	esc_title=$(json_escape "$LEVEL $TAG")
 	fmt=$WEBHOOK_FORMAT
@@ -98,9 +111,27 @@ build_body() {
 			BODY=$(printf '{"content":"%s"}' "$esc")
 			;;
 		feishu)
-			BODY=$(printf '{"msg_type":"text","content":{"text":"%s"}}' "$esc")
+			if [ -n "$WEBHOOK_SECRET" ]; then
+				local ts sign
+				ts=$(date +%s)
+				sign=$(hmac_b64 "$(printf '%s\n%s' "$ts" "$WEBHOOK_SECRET")" "$WEBHOOK_SECRET") || return 1
+				BODY=$(printf '{"timestamp":"%s","sign":"%s","msg_type":"text","content":{"text":"%s"}}' "$ts" "$sign" "$esc")
+			else
+				BODY=$(printf '{"msg_type":"text","content":{"text":"%s"}}' "$esc")
+			fi
 			;;
 		dingtalk)
+			if [ -n "$WEBHOOK_SECRET" ]; then
+				local ts sign enc sep
+				ts=$(($(date +%s) * 1000))
+				sign=$(hmac_b64 "$(printf '%s\n%s' "$ts" "$WEBHOOK_SECRET")" "$WEBHOOK_SECRET") || return 1
+				enc=$(urlencode_b64 "$sign")
+				case "$POST_URL" in
+					*\?*) sep='&' ;;
+					*) sep='?' ;;
+				esac
+				POST_URL="${POST_URL}${sep}timestamp=${ts}&sign=${enc}"
+			fi
 			BODY=$(printf '{"msgtype":"text","text":{"content":"%s"}}' "$esc")
 			;;
 		gotify)
@@ -126,7 +157,10 @@ build_body() {
 post_one() {
 	local msg="$1" h
 	msg=$(flatten "$msg")
-	build_body "$msg"
+	if ! build_body "$msg"; then
+		CODE="sign-error"
+		return 1
+	fi
 
 	set -- -sS -m 10 -o /tmp/notify.resp.$$ -w '%{http_code}'
 	if [ -n "$WEBHOOK_HEADERS" ]; then
@@ -140,7 +174,7 @@ post_one() {
 
 	[ -n "$WEBHOOK_PROXY" ] && set -- "$@" -x "$WEBHOOK_PROXY"
 	CODE=$(curl "$@" -X POST -H "Content-Type: $CTYPE" \
-		--data-binary "$BODY" "$WEBHOOK_URL" 2>/dev/null)
+		--data-binary "$BODY" "$POST_URL" 2>/dev/null)
 	RESP=$(head -c 300 /tmp/notify.resp.$$ 2>/dev/null | tr '\r\n' '  ')
 	case "$CODE" in
 		2??)
