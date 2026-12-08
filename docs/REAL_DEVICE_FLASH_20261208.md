@@ -36,6 +36,12 @@
 
 宿主机离线副本：`/home/rd203/s20p-backups/20261208-pre-v1100/pre-flash/`
 
+补充确认：
+
+- 真机 `/lib/upgrade/keep.d/luci-app-openclash` 和 `keep.d/tailscale` 存在，`sysupgrade -l` 已包含 `/etc/openclash`、`/etc/config/openclash`、`/etc/tailscale`；OpenClash 订阅/规则和 Tailscale state 会保留。
+- 真机 `/etc/sysupgrade.conf` 已包含 `/etc/notify.conf`，因此这台真机升级到 v1.1.0 不会触发 R3 里的旧版 notify 丢失问题；仍建议刷后核对 Webhook。
+- `/opt` 是独立 ext4 分区，sysupgrade 不会清空；`opt-full.tar.gz` 是额外保险。
+
 ## 刷机命令
 
 ```sh
