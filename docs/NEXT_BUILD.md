@@ -2,7 +2,7 @@
 
 更新时间：2026-12-08
 
-**最终状态：v1.1.0 已构建并验证完成，SHA256 `8dbb94649a5d26969b86d3afb88ac6a9bff831f1517887947be3b31b349a106d`，git `5ae8e9a`。发布说明见 `docs/RELEASE_v1.1.0.md`。**
+**最终状态：v1.1.0 已构建并验证完成，SHA256 `fb7ac9f4b5bddd59f84befdb95ec5570b65202d700957d12565ebf683d1dac2d`，git `73c2692`。发布说明见 `docs/RELEASE_v1.1.0.md`。**
 
 历史记录（v1.0.2 → v1.1.0 梳理）：
 当前真机：ImmortalWRT SNAPSHOT `r0-2800922`，内核 `6.18.60`

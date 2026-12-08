@@ -3,8 +3,9 @@
 ## 目标镜像
 
 - 版本：`v1.1.0`
-- SHA256：`8dbb94649a5d26969b86d3afb88ac6a9bff831f1517887947be3b31b349a106d`
-- 构建：`2026-12-08 15:54:49 CST`，git `5ae8e9a`
+- 默认 LAN：`192.168.100.1/24`
+- SHA256：`fb7ac9f4b5bddd59f84befdb95ec5570b65202d700957d12565ebf683d1dac2d`
+- 构建：`2026-12-08 21:21:47 CST`，git `73c2692`
 - 文件：`immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin`
 
 ## 刷机前基线（2026-12-08 20:45）
@@ -65,11 +66,11 @@
 ```sh
 # 1. 上传镜像到 /mnt/sd
 # 2. 校验
-sha256sum /mnt/sd/fw-8dbb9464.bin
-# 期望 8dbb94649a5d26969b86d3afb88ac6a9bff831f1517887947be3b31b349a106d
+sha256sum /mnt/sd/fw-S20P-v1.1.0-fb7ac9f4.bin
+# 期望 fb7ac9f4b5bddd59f84befdb95ec5570b65202d700957d12565ebf683d1dac2d
 
 # 3. 保留配置刷机
-sysupgrade -k /mnt/sd/fw-8dbb9464.bin
+sysupgrade -k /mnt/sd/fw-S20P-v1.1.0-fb7ac9f4.bin
 ```
 
 注意：
@@ -80,8 +81,8 @@ sysupgrade -k /mnt/sd/fw-8dbb9464.bin
 
 ## 刷机后验收清单
 
-1. `s20p-version`：`VERSION=v1.1.0`、`GIT_COMMIT=5ae8e9a`
-2. `DISTRIB_DESCRIPTION='S20P v1.1.0 (2026-12-08 15:54:49 CST, git 5ae8e9a)'`
+1. `s20p-version`：`VERSION=v1.1.0`、`GIT_COMMIT=73c2692`
+2. `DISTRIB_DESCRIPTION='S20P v1.1.0 (2026-12-08 21:21:47 CST, git 73c2692)'`
 3. Tailscale：Running、`100.99.99.1`、RouteAll、relay 41061
 4. frps：running，8025/6000/9080 监听，INI 中 `transport.tls.force = true`
 5. ttyd：`enable=1` 自动启动，7681 监听

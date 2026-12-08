@@ -2,14 +2,16 @@
 
 更新时间：2026-12-08
 
-最终镜像 SHA256：`8dbb94649a5d26969b86d3afb88ac6a9bff831f1517887947be3b31b349a106d`
+最终镜像 SHA256：`fb7ac9f4b5bddd59f84befdb95ec5570b65202d700957d12565ebf683d1dac2d`
 
 - 用最终镜像重建 `emmc-v102/s20p.emmc.img` 后启动
+- 默认 LAN：`192.168.100.1/24`
 - 冒烟：`PASS=47 FAIL=0`
 - LuCI 全量 123 页巡检：全部 HTTP 200
 - 关键页面 UI 回归与 15 页连续刷新稳定性：全部 PASS
-- 版本运行时：`S20P v1.1.0 (2026-12-08 15:54:49 CST, git 5ae8e9a)`
+- 版本运行时：`S20P v1.1.0 (2026-12-08 21:21:47 CST, git 73c2692)`
 - `s20p-version`、BusyBox hostname、双守护、备份恢复自动解包均验证通过
+- Tailscale 卡片自身流量：真实组件 mock 渲染为“本机 → peer1”，流量页本机首行
 
 以下为 v1.0.2 历史记录。
 

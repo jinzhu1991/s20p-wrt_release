@@ -5,12 +5,13 @@
 | 项目 | 值 |
 |---|---|
 | 版本 | `v1.1.0` |
-| 构建时间 | `2026-12-08 15:54:49 CST` |
-| Git 提交 | `5ae8e9a` |
+| 构建时间 | `2026-12-08 21:21:47 CST` |
+| Git 提交 | `73c2692` |
 | 镜像 | `firmware/immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin` |
-| SHA256 | `8dbb94649a5d26969b86d3afb88ac6a9bff831f1517887947be3b31b349a106d` |
+| SHA256 | `fb7ac9f4b5bddd59f84befdb95ec5570b65202d700957d12565ebf683d1dac2d` |
 | 上游基线 | ImmortalWRT `2800922`，内核 `6.18.60` |
 | 目标板 | `supergateway_s20p`（mediatek/filogic） |
+| 默认 LAN | `192.168.100.1/24` |
 
 刷机后执行 `s20p-version` 即可看到同样的版本、构建时间和 git commit。
 
@@ -48,7 +49,9 @@ manifest 中无 `mwan3` / `wanb`，符合单 WAN 决策。
 - LuCI 全量巡检：123 个页面 HTTP 200，无致命页面异常
 - 关键页面交互/回滚：备份、恢复、通知、USB、ttyd、Tailscale、Aria2、Samba、Docker、frp、DHCP、防火墙等 PASS
 - 关键页面连续刷新 3 次：15 个页面全部 PASS，服务稳定，无 fatal 日志
-- 版本运行时断言：`DISTRIB_DESCRIPTION='S20P v1.1.0 (2026-12-08 15:54:49 CST, git 5ae8e9a)'`
+- 默认 LAN：全新 eMMC 首启 `br-lan = 192.168.100.1`
+- Tailscale 卡片：真实组件 mock 渲染验证“本机 → peer1”顺序；`tailscale0` 计数接口正常
+- 版本运行时断言：`DISTRIB_DESCRIPTION='S20P v1.1.0 (2026-12-08 21:21:47 CST, git 73c2692)'`
 - `s20p-version`、BusyBox `hostname`、双守护均验证通过
 
 - v3.1 R3 追加：通知 8 种 provider + 钉钉/飞书签名 + 55 连发队列封顶/淘汰/清空；Samba 匿名/认证/只读/UTF-8/4 并发；备份分级边界与 stale 锁/截断包；v1.1.0↔旧 SNAPSHOT 保留配置升级/降级；详见 `docs/TEST_EXECUTION_V3.md` §5–§6
