@@ -97,6 +97,21 @@ for p in $data_paths; do
 done
 clean_paths=$(echo $clean_paths)
 
+# Data on removable media must be mounted before restoring, otherwise the
+# archive would be unpacked into the root filesystem by accident.
+for p in $clean_paths; do
+	case "$p" in
+		mnt/*)
+			rest=${p#mnt/}
+			mp="/mnt/${rest%%/*}"
+			if ! mountpoint -q "$mp"; then
+				echo "restore target $mp is not mounted; mount it before restoring" >&2
+				exit 1
+			fi
+			;;
+	esac
+done
+
 if [ "$do_data" = "1" ] && [ -z "$clean_paths" ]; then
 	if [ "$do_config" = "1" ] && [ "$arch_mode" != "data" ] && [ "$arch_mode" != "mixed" ]; then
 		echo "archive has no data paths; restoring system config only" >&2
