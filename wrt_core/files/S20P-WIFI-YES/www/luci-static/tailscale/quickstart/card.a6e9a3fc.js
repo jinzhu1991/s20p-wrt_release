@@ -69,6 +69,7 @@ const CSS = `
 .qs-ts-card .peers { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 175px)); justify-content: center; grid-auto-rows: 104px; gap: 7px; min-height: 0; overflow: hidden; }
 .qs-ts-card .peer { display: flex; flex-direction: column; justify-content: flex-start; gap: 2px; min-width: 0; height: 104px; padding: 8px 9px; border: 1px solid var(--ts-line); border-radius: 8px; background: var(--ts-soft); }
 .qs-ts-card .peer.offline { opacity: .58; }
+.qs-ts-card .peer.self { border-color: var(--ts-accent); background: var(--ts-accent-soft); }
 .qs-ts-card .peer-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .qs-ts-card .peer-top strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
 .qs-ts-card .peer-top .path { margin-left: auto; flex: none; color: var(--ts-muted); font-size: 9px; }
@@ -175,7 +176,7 @@ export default defineComponent({
 
 	setup(props) {
 		const context = props.context;
-		const data = ref({ peers: [], online: 0, total: 0, ipv4: '', history: [], peerHistory: {} });
+		const data = ref({ peers: [], online: 0, total: 0, ipv4: '', history: [], peerHistory: {}, self: {}, selfHistory: [] });
 		const previous = {};
 		const sparkWidth = ref(360);
 		const sparkEl = ref(null);
@@ -219,6 +220,18 @@ export default defineComponent({
 					}
 				}
 
+				const selfInfo = result.self || {};
+				const selfRx = Number(selfInfo.rx) || 0;
+				const selfTx = Number(selfInfo.tx) || 0;
+				const oldSelf = previous.__self || {};
+				const selfRxRate = oldSelf.rx === undefined ? 0 : Math.max((selfRx - oldSelf.rx) / elapsed, 0);
+				const selfTxRate = oldSelf.tx === undefined ? 0 : Math.max((selfTx - oldSelf.tx) / elapsed, 0);
+				previous.__self = { rx: selfRx, tx: selfTx };
+				const selfHistory = (data.value.selfHistory || []).slice();
+				selfHistory.push({ rx: selfRxRate, tx: selfTxRate });
+				while (selfHistory.length > 60)
+					selfHistory.shift();
+
 				history.push({ rx: rxTotal, tx: txTotal });
 				while (history.length > 600)
 					history.shift();
@@ -232,7 +245,17 @@ export default defineComponent({
 					domain: result.domain_name || '',
 					status: result.status || 'unknown',
 					history: history,
-					peerHistory: peerHistory
+					peerHistory: peerHistory,
+					self: {
+						hostname: selfInfo.hostname || '',
+						ipv4: selfInfo.ipv4 || result.ipv4 || '',
+						rx: selfRx,
+						tx: selfTx,
+						rxRate: selfRxRate,
+						txRate: selfTxRate,
+						history: selfHistory
+					},
+					selfHistory: selfHistory
 				};
 			} catch (e) {
 				// Keep the last good snapshot while the service is restarting.
@@ -260,6 +283,11 @@ export default defineComponent({
 
 		return function() {
 			const current = data.value || {};
+			const self = current.self || {};
+			const selfRxRate = Number(self.rxRate) || 0;
+			const selfTxRate = Number(self.txRate) || 0;
+			const selfHistory = self.history || current.selfHistory || [];
+			const selfIdle = selfRxRate + selfTxRate <= 0;
 			const allPeers = current.peers || [];
 			const onlinePeers = allPeers.filter(function(peer) { return peer.online; }).sort(function(a, b) { return (b.peak || 0) - (a.peak || 0); });
 			const sortedPeers = allPeers.slice().sort(function(a, b) {
@@ -279,8 +307,8 @@ export default defineComponent({
 			const idleCount = onlinePeers.filter(function(peer) { return (peer.rxRate || 0) + (peer.txRate || 0) <= 0; }).length;
 			const cumulativeRx = onlinePeers.reduce(function(sum, peer) { return sum + (Number(peer.rx) || 0); }, 0);
 			const cumulativeTx = onlinePeers.reduce(function(sum, peer) { return sum + (Number(peer.tx) || 0); }, 0);
-			const idle = rxTotal + txTotal <= 0;
-			const history = current.history || [];
+			const idle = selfIdle;
+			const history = selfHistory;
 			const chartWidth = sparkWidth.value || 360;
 			const targetSamples = chartWidth <= 400
 				? 40
@@ -328,18 +356,18 @@ export default defineComponent({
 						h('strong', {}, String(current.online || 0)),
 						h('span', {}, '/ ' + (current.total || 0) + ' 在线')
 					]),
-					h('div', { class: 'hero-metric down' + (rxTotal > 0 ? '' : ' idle') }, [
-						h('span', {}, '下载'),
-						h('strong', {}, '↓ ' + formatRate(rxTotal))
+					h('div', { class: 'hero-metric down' + (selfRxRate > 0 ? '' : ' idle') }, [
+						h('span', {}, '本机 ↓'),
+						h('strong', {}, '↓ ' + formatRate(selfRxRate))
 					]),
-					h('div', { class: 'hero-metric up' + (txTotal > 0 ? '' : ' idle') }, [
-						h('span', {}, '上传'),
-						h('strong', {}, '↑ ' + formatRate(txTotal))
+					h('div', { class: 'hero-metric up' + (selfTxRate > 0 ? '' : ' idle') }, [
+						h('span', {}, '本机 ↑'),
+						h('strong', {}, '↑ ' + formatRate(selfTxRate))
 					])
 				]),
 				h('div', { class: 'spark', ref: function(el) { sparkEl.value = el; if (el && observer) observer.observe(el); } }, [
 					h('div', { class: 'spark-head' }, [
-						h('span', {}, '吞吐趋势'),
+						h('span', {}, '本机吞吐趋势'),
 						h('span', { class: 'spark-window' }, '最近 ' + windowLabel)
 					]),
 					h('svg', { viewBox: '0 0 120 32', preserveAspectRatio: 'none' }, [
@@ -389,9 +417,28 @@ export default defineComponent({
 				]);
 			});
 
-			const body = peerNodes.length ? peerNodes : [
+			const selfNode = h('div', { class: 'peer self' }, [
+				h('div', { class: 'peer-top' }, [
+					h('span', { class: 'dot', style: 'width:6px;height:6px;box-shadow:none;background:var(--ts-good)' }),
+					h('strong', {}, self.hostname || '本机'),
+					h('span', { class: 'path direct' }, '本机')
+				]),
+				h('div', { class: 'peer-ip' }, self.ipv4 || current.ipv4 || ''),
+				h('div', { class: 'peer-spark' }, [
+					h('svg', { viewBox: '0 0 120 24', preserveAspectRatio: 'none' }, [
+						sparkline(selfHistory, 'rx', 'var(--ts-accent)', 24),
+						sparkline(selfHistory, 'tx', 'var(--ts-good)', 24)
+					])
+				]),
+				h('div', { class: 'peer-rates' }, [
+					h('span', { class: selfIdle ? 'zero' : 'down' }, '↓' + formatRate(selfRxRate)),
+					h('span', { class: selfIdle ? 'zero' : 'up' }, '↑' + formatRate(selfTxRate))
+				])
+			]);
+			const selfNodes = context.form === 'summary' ? [] : [selfNode];
+			const body = selfNodes.concat(peerNodes.length ? peerNodes : [
 				h('div', { class: 'empty' }, '暂无节点')
-			];
+			]);
 
 			const insight = context.form === 'summary' ? null : h('div', { class: 'insight' }, [
 				h('span', { class: 'item' }, [ h('i'), '直连 ' + directCount ]),

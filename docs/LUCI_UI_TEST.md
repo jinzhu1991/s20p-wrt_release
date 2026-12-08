@@ -77,3 +77,15 @@
 - 关键 UI 回归与 15 页稳定性复跑全部 PASS
 
 仍待真机：刷新备份后刷入，验证 Tailscale 登录态与 frps/ttyd/备份通知。
+
+## 6. Tailscale 卡片自身流量修复（2026-12-08）
+
+- 现象：QuickStart 的 Tailscale 卡片只统计 peer 流量，缺少本机节点；详情页也没有本机行。
+- 根因：`tailscale status --json` 的 `Self.RxBytes/TxBytes` 恒为 0，原卡片只读 peer 计数。
+- 修复：
+  - rpcd `get_status` 读取 `/sys/class/net/tailscale0/statistics/{rx,tx}_bytes`，新增 `self` 对象。
+  - QuickStart 卡片先显示本机（hero 本机 ↓/↑ + 本机卡片），再显示其他节点。
+  - `Tailscale 流量`页第一行固定为本机，随后才是 peer。
+  - 卡片文件改名为 `card.a6e9a3fc.js`，避免浏览器缓存旧内容。
+- 验证：模拟器用 mock `summary` 渲染真实卡片组件，文本顺序为 `OWRT / 本机` 在 `peer1` 之前；API `self` 返回 rx=86/tx=3391。
+- 注意：本机计数来自 `tailscale0` 接口，tailscaled 重启后会归零。

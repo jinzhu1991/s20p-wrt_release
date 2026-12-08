@@ -48,6 +48,7 @@ return view.extend({
 
 	render: function(status) {
 		var previous = {};
+		var prevSelf = null;
 		var previousAt = Date.now();
 		var tbody = E('tbody');
 		var summary = E('div', { 'class': 'cbi-value' });
@@ -97,6 +98,13 @@ return view.extend({
 				previous[id] = { rx: rx, tx: tx };
 			});
 
+			var self = (current && current.self) || {};
+			var selfRx = Number(self.rx) || 0;
+			var selfTx = Number(self.tx) || 0;
+			var selfRxRate = prevSelf ? Math.max((selfRx - prevSelf.rx) / elapsed, 0) : 0;
+			var selfTxRate = prevSelf ? Math.max((selfTx - prevSelf.tx) / elapsed, 0) : 0;
+			prevSelf = { rx: selfRx, tx: selfTx };
+
 			previousAt = now;
 
 			rows.sort(function(a, b) {
@@ -108,6 +116,25 @@ return view.extend({
 
 			while (tbody.firstChild)
 				tbody.removeChild(tbody.firstChild);
+
+			tbody.appendChild(E('tr', { 'class': 'cbi-rowstyle-2' }, [
+				E('td', {}, E('span', {
+					'style': 'color:' + (current.status === 'running' ? 'green' : 'gray') + ';',
+					'title': current.status === 'running' ? '在线' : '离线'
+				}, current.status === 'running' ? '●' : '○')),
+				E('td', {}, E('strong', {}, self.hostname || '本机')),
+				E('td', {}, self.ipv4 || current.ipv4 || '-'),
+				E('td', {}, '本机'),
+				E('td', {}, [
+					E('strong', {}, formatRate(selfRxRate)),
+					E('div', { 'style': 'color:#777;font-size:90%;' }, '累计 ' + formatBytes(selfRx))
+				]),
+				E('td', {}, [
+					E('strong', {}, formatRate(selfTxRate)),
+					E('div', { 'style': 'color:#777;font-size:90%;' }, '累计 ' + formatBytes(selfTx))
+				]),
+				E('td', {}, current.status === 'running' ? '在线' : '-')
+			]));
 
 			rows.forEach(function(row) {
 				var peer = row.peer;
@@ -135,7 +162,9 @@ return view.extend({
 			summary.replaceChildren(
 				E('strong', {}, '本机 ' + (current.ipv4 || '-') + ' · ' +
 					(current.domain_name || '-') + ' · ' +
-					online + ' / ' + rows.length + ' 个节点在线')
+					online + ' / ' + rows.length + ' 个节点在线'),
+				E('div', { 'style': 'color:#555;font-size:90%;margin-top:2px;' },
+					'本机 ↓ ' + formatRate(selfRxRate) + ' · ↑ ' + formatRate(selfTxRate))
 			);
 		}
 

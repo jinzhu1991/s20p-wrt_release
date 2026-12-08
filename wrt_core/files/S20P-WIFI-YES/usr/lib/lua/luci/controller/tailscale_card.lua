@@ -11,6 +11,7 @@ function summary()
 	local peers = {}
 	local online = 0
 	local total = 0
+	local self = status.self or {}
 
 	for id, peer in pairs(status.peers or {}) do
 		total = total + 1
@@ -45,6 +46,14 @@ function summary()
 		domain_name = status.domain_name or "",
 		online = online,
 		total = total,
+		self = {
+			hostname = self.hostname or "",
+			ipv4 = self.ipv4 or status.ipv4 or "",
+			ipv6 = self.ipv6 or "",
+			domain_name = self.domain_name or status.domain_name or "",
+			rx = tonumber(self.rx) or 0,
+			tx = tonumber(self.tx) or 0
+		},
 		peers = peers
 	})
 end
