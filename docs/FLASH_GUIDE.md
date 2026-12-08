@@ -2,7 +2,10 @@
 
 适用固件：`immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin`
 目标设备：CLX S20P / Super Gateway S20P（MT7986A，AX6000）
-固件来源：GitHub Release `v1.0.2`（以实际发布为准）
+固件来源：`v1.1.0`，git `20e7d61`，构建时间 `2026-12-08 11:53:27 CST`
+镜像 SHA256：`e1642e87c44e9dee32ef904fb23d75870880208761484dd10e3aa48305567e35`
+
+> 刷机后执行 `s20p-version` 应显示同样的版本与 git commit。发布说明见 `docs/RELEASE_v1.1.0.md`。
 
 > 本手册按“先备份、再刷机、可回滚”的顺序执行。任何一步没有把握，先停下来备份。
 

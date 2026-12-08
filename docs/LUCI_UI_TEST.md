@@ -2,7 +2,7 @@
 
 更新时间：2026-12-08  
 测试环境：模拟器 preset `clx-s20p-v102`，LuCI `127.0.0.1:28080`，Playwright + Chrome 真实浏览器交互  
-测试基线：v1.1.0 候选镜像 `3e4555bb…`，叠加本轮已修改但尚未重编译的 UI/脚本文件
+测试基线：v1.1.0 候选镜像 `3e4555bb…` + 热修复文件；最终镜像 `e1642e87…` 已重跑关键 UI 回归
 
 > 说明：本轮全部配置操作均通过 LuCI 页面完成；SSH/UCI 只用于读取结果和核对服务状态。真机仅做只读页面核对，没有修改配置。
 
@@ -66,9 +66,14 @@
 - Tailscale：服务启用、Accept Routes 已勾选、Relay Port **41061**；
 - 未修改真机任何配置。
 
-## 5. 待最终重编验证
+## 5. 最终镜像复验
 
-1. BusyBox `hostname` applet 启用后，系统页面修改主机名是否立即生效；
-2. 新镜像内 `/etc/s20p-release`、`s20p-version` 和 LuCI 版本显示；
-3. 最终镜像的 123 页面巡检与 15 页面稳定性复跑；
-4. 真机刷新备份后，再进行最终刷机与登录态验证。
+最终镜像 `e1642e87c44e9dee32ef904fb23d75870880208761484dd10e3aa48305567e35`（git `20e7d61`）：
+
+- `s20p-version` 显示 `VERSION=v1.1.0`、`BUILD_DATE=2026-12-08 11:53:27 CST`、`GIT_COMMIT=20e7d61`
+- `/etc/openwrt_release` 运行时版本描述保留完整构建时间与 git commit
+- BusyBox `hostname` applet 可用
+- 双守护启动正常，冒烟 `PASS=47 FAIL=0`
+- 关键 UI 回归与 15 页稳定性复跑全部 PASS
+
+仍待真机：刷新备份后刷入，验证 Tailscale 登录态与 frps/ttyd/备份通知。
