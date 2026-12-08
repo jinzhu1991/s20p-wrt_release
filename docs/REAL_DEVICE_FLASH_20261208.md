@@ -1,0 +1,73 @@
+# 真机刷机记录（v1.1.0 / 2026-12-08）
+
+## 目标镜像
+
+- 版本：`v1.1.0`
+- SHA256：`8dbb94649a5d26969b86d3afb88ac6a9bff831f1517887947be3b31b349a106d`
+- 构建：`2026-12-08 15:54:49 CST`，git `5ae8e9a`
+- 文件：`immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin`
+
+## 刷机前基线（2026-12-08 20:45）
+
+| 项目 | 现状 |
+|---|---|
+| 固件 | ImmortalWRT SNAPSHOT `r0-2800922`，无 `s20p-version` |
+| 管理地址 | LAN `192.168.100.1/24`，Tailscale `100.99.99.1` |
+| WAN | PPPoE（`network.wan.proto=pppoe`） |
+| Tailscale | Running，`accept_routes=1`、`enable_relay=1`、`relay_server_port=41061`、`dns_mode=magicdns` |
+| frps | 0.70.1，`bind_port=8025`、`bind_udp_port=6000`、dashboard `9080`、token、TLS force |
+| ttyd | `enable=1`，`rendererType=dom` |
+| OpenClash | `enable=1`，`fake-ip`，`proxy_mode=rule` |
+| 存储 | `/opt` ext4 111.4G（已用 913.7M）；`/mnt/sd` ext4 457.4G（可用 420G） |
+| 服务 | tailscale/frps/ttyd/dockerd/samba4 均 running |
+
+## 刷机前备份
+
+位置：真机 `/mnt/sd/s20p-backup-20261208-pre-v1100/pre-flash/`
+
+- `gpt-backup.bin`、`gpt-layout.txt`
+- `mmcblk0p1.bin` ~ `mmcblk0p5-rootfs.bin`（p5 为 512MB rootfs 原始备份）
+- `mmcblk0boot0.bin`、`mmcblk0boot1.bin`
+- `sysupgrade-backup.tar.gz`（配置）
+- `etc-root.tar.gz`（`/etc` + `/root` 原始副本）
+- `opt-full.tar.gz`（`/opt` 全量，含 Docker、IPTV、ysp）
+- `board.json`、`partitions.txt`、`ip-link.txt`、`ip-addr.txt`
+- `SHA256SUMS`
+
+宿主机离线副本：`/home/rd203/s20p-backups/20261208-pre-v1100/pre-flash/`
+
+## 刷机命令
+
+```sh
+# 1. 上传镜像到 /mnt/sd
+# 2. 校验
+sha256sum /mnt/sd/fw-8dbb9464.bin
+# 期望 8dbb94649a5d26969b86d3afb88ac6a9bff831f1517887947be3b31b349a106d
+
+# 3. 保留配置刷机
+sysupgrade -k /mnt/sd/fw-8dbb9464.bin
+```
+
+注意：
+
+- stage2 写入至少等待 **120 秒**，不要提前断电或强制重启。
+- 刷机过程中不要拔 U 盘、不要断电。
+- 刷完后先 `s20p-version` 核对版本，再验证服务。
+
+## 刷机后验收清单
+
+1. `s20p-version`：`VERSION=v1.1.0`、`GIT_COMMIT=5ae8e9a`
+2. `DISTRIB_DESCRIPTION='S20P v1.1.0 (2026-12-08 15:54:49 CST, git 5ae8e9a)'`
+3. Tailscale：Running、`100.99.99.1`、RouteAll、relay 41061
+4. frps：running，8025/6000/9080 监听，INI 中 `transport.tls.force = true`
+5. ttyd：`enable=1` 自动启动，7681 监听
+6. OpenClash：`enable=1`，启动后 `openclash-include` 文件存在、`fw4 check` 无 unreachable
+7. 通知：`/etc/notify.conf` 是否保留；若为空需重填 Webhook
+8. 备份：`router-backup` v3 可运行；目标盘空间分级正确
+9. LuCI：登录、关键页面 200，版本信息正确
+
+## 回滚
+
+- 优先使用旧固件的 sysupgrade 镜像（如有）。
+- 紧急情况下用 `p1–p5` 原始分区和 boot0/1 备份恢复；该操作需要 U-Boot/串口或有把握的维护窗口，不在普通 LuCI 中执行。
+- `/opt` 数据可用 `opt-full.tar.gz` 解包恢复。
