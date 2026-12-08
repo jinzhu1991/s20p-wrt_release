@@ -26,6 +26,7 @@
 | 系统 → 系统 | 修改主机名并保存应用 | UCI 写入正确；运行中主机名未改变，定位为 BusyBox 未启用 `hostname` applet，已在配置中修复，待重编验证 |
 | 系统 → 计划任务 | 添加/删除测试 cron | PASS，文件内容正确 |
 | 系统 → 定时备份 | 修改配置、非法路径校验、启停调度、立即备份 | PASS；生成 `MODE=mixed DATA_PATHS=opt` 归档，页面显示“同时恢复数据” |
+| 系统 → 定时备份 | UI 勾选“同时恢复数据”并点击恢复，自动重启 | PASS；`/opt` 与 Docker 卷文件恢复为备份内容，配置同步恢复 |
 | 系统 → 通知渠道 | 钉钉/飞书签名、空 URL | 签名 PASS；空 URL 误报已修复并回归 PASS |
 | 系统 → USB 速率 | USB2/USB3 切换 | UCI 切换 PASS；模拟器不保证物理速率变化，真机已有 5000↔480 验证记录 |
 | 系统 → 终端 | 启用/停用 ttyd | PASS，服务与进程随页面切换 |
@@ -52,6 +53,8 @@
 - 对 15 个关键页面各连续刷新 3 次；
 - 页面内容均正常，无持续“加载视图中…”；
 - 关键服务保持运行：uhttpd、rpcd、dockerd、tailscale、frps、samba4、nlbwmon、quickstart；
+- UI 恢复重启后服务最终正常自启；模拟器完整启动约 2 分钟，主要耗时在 Docker 等服务启动；
+- `rc.local` 的长任务已用 `setsid` 脱离 procd 进程组，避免 IPTV 守护最多 400 秒的等待拖住启动；
 - `logread` 无 panic/crash-loop/fatal；
 - `dmesg` 的 3 条匹配来自 `ramoops` 字样，不是内核故障。
 
