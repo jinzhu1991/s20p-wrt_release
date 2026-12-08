@@ -50,7 +50,10 @@ manifest 中无 `mwan3` / `wanb`，符合单 WAN 决策。
 - 版本运行时断言：`DISTRIB_DESCRIPTION='S20P v1.1.0 (2026-12-08 15:54:49 CST, git 5ae8e9a)'`
 - `s20p-version`、BusyBox `hostname`、双守护均验证通过
 
-详细记录：`docs/LUCI_UI_TEST.md`、`docs/BACKUP.md`、`docs/NOTIFY.md`。
+- v3.1 R3 追加：通知 8 种 provider + 钉钉/飞书签名 + 55 连发队列封顶/淘汰/清空；Samba 匿名/认证/只读/UTF-8/4 并发；备份分级边界与 stale 锁/截断包；v1.1.0↔旧 SNAPSHOT 保留配置升级/降级；详见 `docs/TEST_EXECUTION_V3.md` §5–§6
+- 同版本 `sysupgrade -k` 补测：`/etc/notify.conf` 前向保留 PASS；旧版→v1.1.0 的 notify 丢失为不可回溯迁移缺口（见已知限制）
+
+详细记录：`docs/LUCI_UI_TEST.md`、`docs/TEST_EXECUTION_V3.md`、`docs/BACKUP.md`、`docs/NOTIFY.md`。
 
 ## 5. 已知限制
 
@@ -61,6 +64,8 @@ manifest 中无 `mwan3` / `wanb`，符合单 WAN 决策。
 - OpenClash 实际启用需要订阅配置；Tailscale 登录态需要真机凭据
 - LuCI 页脚仍显示上游 LuCI 版本字样（`ImmortalWRT SNAPSHOT`），设备版本以 `s20p-version` 和系统信息中的 `DISTRIB_DESCRIPTION` 为准
 - 通知加签依赖镜像内 `openssl-util`
+- 从 v1.1.0 之前的旧版升级时，旧版保留清单不含 `/etc/notify.conf`，通知 Webhook 会丢失，刷机后需重填；v1.1.0 起已加入 `/etc/sysupgrade.conf`，后续升级保留
+- `sysupgrade` stage2 写入需等待 ≥120 秒，勿提前断电/重启
 
 ## 6. 刷机前必做
 

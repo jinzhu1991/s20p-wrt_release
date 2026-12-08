@@ -3,8 +3,8 @@
 - 执行对象：S20P v1.0.2 固件 `immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin`
 - SHA256：`584fcba1bc94198a18255f511a75afa46722d0b0f9c0b6a3268e20b868dfa578`，内核 `6.18.60`
 - 环境：模拟器 preset `clx-s20p-v102`，SSH `127.0.0.1:28022`，LuCI `127.0.0.1:28080`，ttyd `127.0.0.1:27681`，SMB `127.0.0.1:28445`
-- 执行时间：2026-12-07
-- 配套方案：`docs/TEST_PLAN.md`（v2.0）
+- 执行时间：2026-12-07（v1.0.2 基线）/ 2026-12-08（v1.1 候选追加）
+- 配套方案：`docs/TEST_PLAN.md`（v2.1）
 - 判定约定：`PASS`=精确预期全部满足且无新增致命错误；`PARTIAL`=仅状态层/环境限制；`SKIP`=模拟器无法覆盖；`FAIL`=任一精确预期不满足。
 
 ## 0. 执行摘要
@@ -82,6 +82,10 @@
 - 协议：WebSocket `ws://127.0.0.1:27681/ws` 子协议 `tty`，首帧 JSON `{"AuthToken":"","columns":80,"rows":24}`；服务端返回 `1/bin/login (OWRT)`、`2{ }`、`0OWRT login: `；发送 `root\r` 后直接进入 shell（空密码）；发送 `echo TTYD_V2_OK_12345 > /tmp/ttyd_v2_ok; echo DONE_$?\r` 返回 `DONE_0`。
 - 文件证据：guest `/tmp/ttyd_v2_ok` 内容 = `TTYD_V2_OK_12345`（sha/长度 17）。
 - 归因：服务端确实发送 OUTPUT `0ImmortalWrt/OWRT login:`，与 B-006 真机空白“渲染器”问题一致；模拟器下未出现 `uv_write: ESRCH`。`uv_run` 已编入（计数 1）。
+
+### E2b ttyd 冷启动自启
+- **v1.0.2：FAIL**。`/etc/rc.d/S99ttyd` 存在、`ttyd.@ttyd[0].enable=1`，但冷启动后 `/etc/init.d/ttyd status` = inactive、`7681` 无监听；手工 `/etc/init.d/ttyd start` 后正常。疑因 S99 阶段 `br-lan` 未就绪，`ttyd -i br-lan` 绑定失败。
+- **v1.1 候选：PASS**。enable=1 + sync 后冷启动，未手工 start 即 `running`、`:7681` LISTEN，7681/27681 HTTP 200（见 §13）。说明修复已进入候选镜像。
 
 ### E3 SmartDNS 功能级
 - 结果：**PASS**

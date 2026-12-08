@@ -11,6 +11,13 @@
 
 ---
 
+## 0.1 刷机过程注意（v1.1.0）
+
+- `sysupgrade -k` 的 stage2 写入需要时间，**至少等待 120 秒**再判断是否卡死；过早断电/重启会造成假失败或半写。
+- 从 v1.0.x / 旧 SNAPSHOT 升级到 v1.1.0 时，旧版保留清单不含 `/etc/notify.conf`，通知 Webhook 会丢失；刷完后需在 LuCI `系统 → 通知渠道` 重填。
+- v1.1.0 起 `/etc/notify.conf` 已加入 `/etc/sysupgrade.conf`，后续升级会保留。
+- 模拟器里 sysupgrade 后 QEMU 的 hostfwd 可能短暂卡住，重启模拟器进程即可；真机不涉及此问题。
+
 ## 0. 刷机前必须确认
 
 - [ ] 已能通过 SSH 登录真机：`ssh root@192.168.1.1`（或当前管理地址）。
