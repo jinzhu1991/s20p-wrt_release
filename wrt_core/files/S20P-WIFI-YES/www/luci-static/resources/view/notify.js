@@ -109,6 +109,10 @@ return view.extend({
 
 		var testBtn = E('button', { class: 'cbi-button cbi-button-action' }, _('保存并发送测试'));
 		testBtn.addEventListener('click', function() {
+			if (!String(url.value || '').trim()) {
+				ui.addNotification(null, E('p', {}, _('请先填写 Webhook URL')), 'error');
+				return;
+			}
 			save().then(function() {
 				return fs.exec('/usr/bin/notify.sh', [ '--test' ]);
 			}).then(function(res) {

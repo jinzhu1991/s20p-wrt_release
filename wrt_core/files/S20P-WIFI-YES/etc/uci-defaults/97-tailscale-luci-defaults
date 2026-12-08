@@ -1,0 +1,39 @@
+#!/bin/sh
+# Backfill settings expected by luci-app-tailscale-community after switching to
+# the official tailscale package. Older /etc/config/tailscale files only carry
+# daemon options; without this migration the LuCI page shows the service as
+# disabled even while tailscaled is running, and Save & Apply would stop it.
+[ -f /etc/config/tailscale ] || exit 0
+
+uci -q get tailscale.settings >/dev/null 2>&1 || uci set tailscale.settings=settings
+
+if [ -L /etc/rc.d/S80tailscale ]; then
+	default_enabled=1
+else
+	default_enabled=0
+fi
+
+ensure() {
+	uci -q get "tailscale.settings.$1" >/dev/null 2>&1 || uci set "tailscale.settings.$1=$2"
+}
+
+ensure service_enabled "$default_enabled"
+ensure fw_mode nftables
+ensure accept_routes 0
+ensure advertise_exit_node 0
+ensure advertise_routes ''
+ensure exit_node ''
+ensure exit_node_allow_lan_access 0
+ensure ssh 0
+ensure shields_up 0
+ensure runwebclient 0
+ensure nosnat 0
+ensure dns_mode disabled
+ensure disable_fw_config 0
+ensure enable_relay 0
+ensure relay_server_port ''
+ensure daemon_reduce_memory 0
+ensure daemon_mtu ''
+
+uci commit tailscale
+exit 0

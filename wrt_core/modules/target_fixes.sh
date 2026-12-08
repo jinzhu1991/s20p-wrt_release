@@ -537,6 +537,117 @@ print("patched tailscale cleanup guard")
 PY
 }
 
+fix_luci_edge_cases() {
+    # Tailscale reports Health=["Tailscale is stopped."] while logged out. The
+    # service status already says LOGGED OUT, so suppress the redundant health
+    # banner unless the daemon is actually running.
+    local ts_js="$BUILD_DIR/feeds/luci/applications/luci-app-tailscale-community/htdocs/luci-static/resources/view/tailscale.js"
+    if [ -f "$ts_js" ] && ! grep -q "status.health != '' && status.status == 'running'" "$ts_js"; then
+        python3 - "$ts_js" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+old = "if (status.health != '') {"
+new = "if (status.health != '' && status.status == 'running') {"
+if old in s:
+    p.write_text(s.replace(old, new, 1))
+    print("patched Tailscale health banner")
+PY
+    fi
+
+    # Lucky's core validator rejects group-writable directories even when the
+    # group is root. This firmware ships /usr and /usr/bin as root:root 775, so
+    # allow that specific case while still rejecting other/group-writable dirs.
+    local lucky_core="$BUILD_DIR/feeds/custom_feed/luci-app-lucky/root/usr/lib/lua/luci/lucky_core.lua"
+    if [ -f "$lucky_core" ] && ! grep -q 'S20P: allow root-group writable' "$lucky_core"; then
+        python3 - "$lucky_core" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+old = 'return st and st.uid == 0 and st.modestr:sub(5, 5) == "-" and st.modestr:sub(8, 8) == "-"'
+new = 'return st and st.uid == 0 and (st.modestr:sub(5, 5) == "-" or st.gid == 0) and st.modestr:sub(8, 8) == "-" -- S20P: allow root-group writable'
+if old not in s:
+    raise SystemExit("Lucky root_managed pattern not found")
+p.write_text(s.replace(old, new, 1))
+print("patched Lucky root-group permission check")
+PY
+    fi
+
+    # Cloudflared's tunnel page rejects the whole view when cert.pem is absent
+    # (normal before login), and its log page throws an unhandled rejection when
+    # the log file does not exist. Render a friendly message instead.
+    local cf_dir="$BUILD_DIR/feeds/luci/applications/luci-app-cloudflared/htdocs/luci-static/resources/view/cloudflared"
+    local cf_tunnels="$cf_dir/tunnels.js"
+    local cf_log="$cf_dir/log.js"
+    if [ -f "$cf_tunnels" ] && ! grep -q 'S20P: friendly tunnel list error' "$cf_tunnels"; then
+        python3 - "$cf_tunnels" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+s = s.replace("'require fs';\n", "'require fs';\n\n// S20P: friendly tunnel list error\nlet loadError = null;\n", 1)
+old = """\treturn fs.exec(command, commandArgs).then(function (res) {
+\t\tif (res.code === 0) {
+\t\t\treturn JSON.parse(res.stdout);
+\t\t} else {
+\t\t\tthrow new Error(res.stdout + ' ' + res.stderr);
+\t\t}
+\t});"""
+new = """\treturn fs.exec(command, commandArgs).then(function (res) {
+\t\tif (res.code === 0) {
+\t\t\treturn JSON.parse(res.stdout);
+\t\t} else {
+\t\t\tthrow new Error(res.stdout + ' ' + res.stderr);
+\t\t}
+\t}).catch(function (err) {
+\t\tloadError = String(err.message || err);
+\t\treturn [];
+\t});"""
+if old not in s:
+    raise SystemExit("Cloudflared tunnels pattern not found")
+s = s.replace(old, new, 1)
+old = "\t\tvar tunnels = data[0];\n"
+new = """\t\tvar tunnels = data[0];
+\t\tif (loadError) {
+\t\t\treturn E('div', { 'class': 'cbi-section' }, [
+\t\t\t\tE('h3', {}, _('Tunnels')),
+\t\t\t\tE('p', {}, _('无法获取隧道列表：') + loadError)
+\t\t\t]);
+\t\t}
+"""
+if old not in s:
+    raise SystemExit("Cloudflared render pattern not found")
+s = s.replace(old, new, 1)
+p.write_text(s)
+print("patched Cloudflared tunnels error handling")
+PY
+    fi
+    if [ -f "$cf_log" ] && ! grep -q 'S20P: ignore missing cloudflared log' "$cf_log"; then
+        python3 - "$cf_log" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+old = """\t\t\t\treturn info;
+\t\t\t});
+\t\t});"""
+new = """\t\t\t\treturn info;
+\t\t\t}).catch(function (err) {
+\t\t\t\t// S20P: ignore missing cloudflared log
+\t\t\t\treturn '';
+\t\t\t});
+\t\t});"""
+if old not in s:
+    raise SystemExit("Cloudflared log pattern not found")
+p.write_text(s.replace(old, new, 1))
+print("patched Cloudflared missing-log handling")
+PY
+    fi
+}
+
+
 update_ddns_scripts() {
     # ddns-scripts is a file-only package (no PKG_SOURCE), so the 2.8.7
     # update must replace its files/ tree, not just the version string.

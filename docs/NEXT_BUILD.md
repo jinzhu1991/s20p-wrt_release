@@ -153,6 +153,7 @@ owrt/files/etc/hotplug.d/iface/99-wanb-mwan3-route
 - **通知签名（2026-12-08）**：`WEBHOOK_SECRET` 原生支持钉钉加签（毫秒时间戳 + URL 签名）和飞书签名校验（秒时间戳 + body 签名）；签名失败记为 `sign-error` 并入队。镜像内置 `/etc/notify.conf` 默认模板（600），页面增加“签名密钥”。
 - **版本标识（2026-12-08）**：`build.sh` 构建前执行 `tools/stamp-release.sh`，写入 `DISTRIB_RELEASE='S20P-v1.1.0'`、构建时间、git commit；新增 `/etc/s20p-release` 与 `s20p-version`，刷机后可直接核对版本。
 - **OpenClash include 稳定化（2026-12-08）**：删除一次性 `96-openclash-include-clean`，改为 `openclash-include` 服务：禁用时移除 `firewall.openclash`，启用时补回 include 文件；开机后 30 秒内复查，规避 OpenClash 自己的清理竞态。
+- **LuCI 界面验收修复（2026-12-08）**：Playwright 真实浏览器巡检 123 个页面；修复通知空 URL 误报、Tailscale 旧配置状态误显示、Cloudflared 缺证书/日志抛错、Lucky 权限误判；启用 BusyBox `hostname` applet。记录见 `docs/LUCI_UI_TEST.md`。
 - **通知 v3（2026-12-07）**：支持 Mattermost/Slack/Discord/飞书/钉钉/Gotify/ntfy/自定义模板，自定义 Header/代理；2xx + 错误体（errcode/code/ok=false）判失败并入队；`notify.log` 5MB 轮转。LuCI 页面已接入。
 - **P0（2026-12-07）**：ttyd 冷启动/WAN 抖动由 `/etc/hotplug.d/iface/99-ttyd` 自动重启；QuickStart 防火墙 include 预注册；OpenClash include 缺失文件清理；`logdir/channel_sync/netguard/usb-mode/safereboot` 识别 `/mnt/sda1`。
 - **Tailscale 切官方 feed（2026-12-08）**：从 custom_feed 移除 `tailscale`，使用官方 feed **1.104.6**；`target_fixes.sh` 的 `fix_tailscale_cleanup` 给官方 init 补回 B-005 的 cleanup 保护。`luci-app-tailscale-community` 继续使用。

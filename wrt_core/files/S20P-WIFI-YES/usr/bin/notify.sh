@@ -262,7 +262,10 @@ fi
 
 if [ -z "$WEBHOOK_URL" ]; then
 	echo "$TS [NOTIFY-NOCONF] webhook URL empty tag=$TAG" >>"$D/notify.log"
-	[ "${1:-}" = "--test" ] && echo "WEBHOOK_URL empty" >&2
+	if [ "${1:-}" = "--test" ]; then
+		echo "WEBHOOK_URL empty" >&2
+		exit 2
+	fi
 	exit 0
 fi
 

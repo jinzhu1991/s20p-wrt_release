@@ -1,0 +1,71 @@
+# S20P LuCI 界面验收记录
+
+更新时间：2026-12-08  
+测试环境：模拟器 preset `clx-s20p-v102`，LuCI `127.0.0.1:28080`，Playwright + Chrome 真实浏览器交互  
+测试基线：v1.1.0 候选镜像 `3e4555bb…`，叠加本轮已修改但尚未重编译的 UI/脚本文件
+
+> 说明：本轮全部配置操作均通过 LuCI 页面完成；SSH/UCI 只用于读取结果和核对服务状态。真机仅做只读页面核对，没有修改配置。
+
+## 1. 全量页面巡检
+
+- 自动登录后枚举菜单及子页面，共访问 **123 个页面**；
+- 123 个页面 HTTP 状态均为 **200**；
+- 每页保存截图到 `/tmp/opencode/luci-ui/screens/`；
+- 巡检中发现并处理：
+  - Cloudflared 隧道页缺证书时整页抛错；
+  - Cloudflared 日志页日志文件不存在时未处理拒绝；
+  - Tailscale 旧配置在页面显示未启用；
+  - Lucky 因 `/usr` 为 root:root 775 被安全校验误拒；
+  - 通知空 Webhook 误报成功；
+  - 系统主机名修改缺少 BusyBox `hostname` applet。
+
+## 2. 关键页面交互结果
+
+| 页面 | 操作 | 结果 |
+|---|---|---|
+| 系统 → 系统 | 修改主机名并保存应用 | UCI 写入正确；运行中主机名未改变，定位为 BusyBox 未启用 `hostname` applet，已在配置中修复，待重编验证 |
+| 系统 → 计划任务 | 添加/删除测试 cron | PASS，文件内容正确 |
+| 系统 → 定时备份 | 修改配置、非法路径校验、启停调度、立即备份 | PASS；生成 `MODE=mixed DATA_PATHS=opt` 归档，页面显示“同时恢复数据” |
+| 系统 → 通知渠道 | 钉钉/飞书签名、空 URL | 签名 PASS；空 URL 误报已修复并回归 PASS |
+| 系统 → USB 速率 | USB2/USB3 切换 | UCI 切换 PASS；模拟器不保证物理速率变化，真机已有 5000↔480 验证记录 |
+| 系统 → 终端 | 启用/停用 ttyd | PASS，服务与进程随页面切换 |
+| VPN → Tailscale | 状态核对、服务开关 | 旧配置状态误显示已修复；开关服务 PASS |
+| 服务 → frp | 页面端口与运行配置核对 | 模拟器 7000 一致；真机只读核对 8025/6000/9080 一致 |
+| 服务 → 网络共享 | 保存并应用 | PASS，Samba 保持运行 |
+| 服务 → 带宽监控 | 保存并应用 | PASS，nlbwmon 保持运行 |
+| 服务 → udpxy | 保存并应用 | PASS，配置可保存 |
+| Docker → 配置 | 保存并应用 | PASS，Dockerd 保持运行 |
+| NAS → Aria2 | 启用/停用 | PASS，服务与进程随页面切换 |
+| 网络 → DHCP | 保存并应用 | PASS，dnsmasq 保持运行 |
+| 网络 → 防火墙 | 保存并应用 | PASS，`fw4 check` rc=0，无 unreachable |
+| 网络 → 无线 | 保存 | PASS |
+| 服务 → OpenClash | 运行日志/插件设置等页签 | PASS，无页面异常 |
+| 管控 → 任务设置 | 保存 | PASS |
+| VPN → EasyTier | 保存 | PASS |
+| VPN → Cloudflared | 配置/隧道/日志 | 缺证书/缺日志场景已修复，无页面异常 |
+| 管控 → AxonHub | 页面加载 | 首次加载较慢，最终正常渲染 |
+| 服务 → Lucky | 页面加载、维护页签 | 权限误判已修复，页面正常 |
+| 服务 → DDNSTO | Shadow DOM 页面、刷新状态 | PASS，页面实际渲染正常 |
+
+## 3. 稳定性
+
+- 对 15 个关键页面各连续刷新 3 次；
+- 页面内容均正常，无持续“加载视图中…”；
+- 关键服务保持运行：uhttpd、rpcd、dockerd、tailscale、frps、samba4、nlbwmon、quickstart；
+- `logread` 无 panic/crash-loop/fatal；
+- `dmesg` 的 3 条匹配来自 `ramoops` 字样，不是内核故障。
+
+## 4. 真机只读核对
+
+通过 SSH 端口转发登录真机 LuCI，仅查看，不保存：
+
+- frp 页面绑定端口：**8025**，与 `/var/etc/frps.ini` 一致；
+- Tailscale：服务启用、Accept Routes 已勾选、Relay Port **41061**；
+- 未修改真机任何配置。
+
+## 5. 待最终重编验证
+
+1. BusyBox `hostname` applet 启用后，系统页面修改主机名是否立即生效；
+2. 新镜像内 `/etc/s20p-release`、`s20p-version` 和 LuCI 版本显示；
+3. 最终镜像的 123 页面巡检与 15 页面稳定性复跑；
+4. 真机刷新备份后，再进行最终刷机与登录态验证。
