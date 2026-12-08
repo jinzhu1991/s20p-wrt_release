@@ -46,4 +46,9 @@ OPENWRT_DEVICE_REVISION="v0"
 OPENWRT_RELEASE="$DESC"
 OPENWRT_BUILD_DATE="$EPOCH"
 EOF2
+
+# ubus/procd reads /usr/lib/os-release; keep both in sync.
+if [ ! /etc/os-release -ef /usr/lib/os-release ]; then
+	cp /etc/os-release /usr/lib/os-release
+fi
 exit 0
