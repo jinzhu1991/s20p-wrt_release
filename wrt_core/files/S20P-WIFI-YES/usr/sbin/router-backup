@@ -146,12 +146,20 @@ do_run() {
 	echo $$ >"$LOCKDIR/pid"
 	trap 'rm -rf "$LOCKDIR" 2>/dev/null; rm -f /s20p-backup.manifest' EXIT
 
-	# Require at least 1 GB free so a large include (Docker/opt) cannot fill the disk.
-	local free_kb
+	# Require free space sized to the selected content: a small USB stick can
+	# still hold a config-only backup, while Docker/opt backups cannot fill
+	# the disk halfway through tar.
+	local free_kb min_kb
 	free_kb=$(df -Pk "$target" 2>/dev/null | awk 'NR==2{print $4}')
 	case "$free_kb" in ''|*[!0-9]*) free_kb=0 ;; esac
-	if [ "$free_kb" -lt 1048576 ]; then
-		log "not enough free space on $target (${free_kb}KB < 1GB)"
+	min_kb=262144
+	if [ "$include_docker" = "1" ] || [ "$include_opt" = "1" ]; then
+		min_kb=1048576
+	elif [ "$include_iptv" = "1" ] || [ -n "$(echo $include_paths)" ]; then
+		min_kb=524288
+	fi
+	if [ "$free_kb" -lt "$min_kb" ]; then
+		log "not enough free space on $target (${free_kb}KB free, need ${min_kb}KB)"
 		exit 1
 	fi
 

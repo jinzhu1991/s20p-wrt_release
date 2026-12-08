@@ -64,7 +64,7 @@
 				<label><input type="checkbox" name="include_docker" value="1" <% if cfg.include_docker then %>checked="checked"<% end %> /> Docker 数据（仅卷/配置，排除 overlay2、镜像层、容器运行时）</label><br />
 				<label><input type="checkbox" name="include_opt" value="1" <% if cfg.include_opt then %>checked="checked"<% end %> /> /opt（若同时选 Docker，则自动排除 Docker 目录）</label><br />
 				<label><input type="checkbox" name="include_iptv" value="1" <% if cfg.include_iptv then %>checked="checked"<% end %> /> IPTV 私有数据（/opt/share/iptv）</label>
-				<div class="cbi-value-description">全选会明显增大备份体积；Docker 镜像层不会备份。</div>
+				<div class="cbi-value-description">全选会明显增大备份体积；Docker 镜像层不会备份。目标盘可用空间要求：纯配置 ≥256MB，含 IPTV/自定义路径 ≥512MB，含 Docker/`/opt` ≥1GB。</div>
 			</div>
 		</div>
 		<div class="cbi-value">

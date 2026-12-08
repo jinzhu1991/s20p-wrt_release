@@ -6,7 +6,7 @@
 #   --packages <archive>           config + reinstall missing packages
 #   --full <archive>               config + data (/opt, Docker volumes, IPTV)
 #   --full --packages <archive>    config + data + packages
-#   --data <archive>               data only (no config)
+#   --data <archive>               data only (no config, no reboot)
 #
 # The archive created by router-backup v2 contains /s20p-backup.manifest with
 # MODE= and DATA_PATHS=. Data paths are extracted automatically by --full /
@@ -213,8 +213,20 @@ if [ "$do_packages" = "1" ]; then
 	echo "package restore finished; failed packages=$fail"
 fi
 
+if [ "$do_config" != "1" ]; then
+	# Data-only restore: bring the writers back and stay up. A reboot is only
+	# needed when the system configuration was replaced (--full / default).
+	if [ "$do_data" = "1" ]; then
+		for svc in dockerd samba4 aria2 nlbwmon; do
+			[ -x "/etc/init.d/$svc" ] && /etc/init.d/$svc start >/dev/null 2>&1
+		done
+		echo "data restored: $clean_paths (services restarted, no reboot)"
+	fi
+	exit 0
+fi
+
 if [ "$do_data" = "1" ]; then
-	echo "restore complete (config=$do_config data=$clean_paths). Rebooting in 5 seconds (Ctrl-C to cancel)..."
+	echo "restore complete (config + data=$clean_paths). Rebooting in 5 seconds (Ctrl-C to cancel)..."
 else
 	echo "config restored. Rebooting in 5 seconds (Ctrl-C to cancel)..."
 fi

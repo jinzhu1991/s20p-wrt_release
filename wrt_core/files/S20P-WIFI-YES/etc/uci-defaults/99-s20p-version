@@ -4,11 +4,18 @@
 [ -f /etc/s20p-release ] || exit 0
 . /etc/s20p-release
 REV=${VERSION#v}
+DAY=$(printf '%s' "$BUILD_DATE" | cut -d' ' -f1 | tr -d '-')
+case "$DAY" in *[!0-9]*|'') DAY="" ;; esac
+if [ -n "$DAY" ]; then
+	REVISION="r${REV}-${DAY}"
+else
+	REVISION="r${REV}"
+fi
 
 cat >/etc/openwrt_release <<EOF
 DISTRIB_ID='ImmortalWRT'
 DISTRIB_RELEASE='S20P-$VERSION'
-DISTRIB_REVISION='r$REV'
+DISTRIB_REVISION='$REVISION'
 DISTRIB_TARGET='mediatek/filogic'
 DISTRIB_ARCH='aarch64_cortex-a53'
 DISTRIB_DESCRIPTION='S20P $VERSION ($BUILD_DATE, git $GIT_COMMIT)'

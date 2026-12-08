@@ -43,7 +43,7 @@
 - 备份文件：`<target>/<subdir>/config-<host>-<时间>.tar.gz`；
 - 同时生成 `packages-*.txt`、`meta-*.txt`、`.sha256`；
 - 保留 `keep` 份，超出按时间删除旧文件及其附属文件；
-- 备份前要求目标盘至少 **1GB 空闲**，不足直接失败，不会写半个包；
+- 备份前按内容分级预检目标盘可用空间：纯配置 ≥256MB、含 IPTV/自定义路径 ≥512MB、含 Docker/`/opt` ≥1GB；不足直接失败，不会写半个包；
 - 目标盘必须是挂载点；`target` 留空时自动选第一个已挂载的 `/mnt/*`。
 
 ## 5. 调度
@@ -77,7 +77,7 @@ LuCI“已有备份”里勾选 **同时恢复数据（/opt、Docker 卷等）**
 # 配置 + 数据 + 补装缺失软件（需联网）
 /usr/sbin/router-restore --full --packages /mnt/sd/router-backup/config-xxx.tar.gz
 
-# 只恢复数据，不动系统配置
+# 只恢复数据，不动系统配置，也不重启（服务会自动拉起）
 /usr/sbin/router-restore --data /mnt/sd/router-backup/config-xxx.tar.gz
 ```
 
@@ -87,7 +87,7 @@ LuCI“已有备份”里勾选 **同时恢复数据（/opt、Docker 卷等）**
 2. 配置恢复前自动生成 `/tmp/pre-restore-*.tar.gz`；
 3. 数据恢复前停止 `dockerd`、`samba4`、`aria2`、`nlbwmon`，避免写入中的文件被覆盖；
 4. 只解包清单中的 `DATA_PATHS`，数据归档里的 `etc/`、`usr/`、`lib/` 等系统路径会被拒绝；
-5. 完成后 `sync` 并重启（5 秒倒计时）。
+5. `--data` 完成后 `sync`、拉起服务并结束（不重启）；`--full`/默认配置恢复完成后 `sync` 并重启（5 秒倒计时）。
 
 注意：
 
