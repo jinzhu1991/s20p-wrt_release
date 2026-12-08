@@ -1,7 +1,7 @@
 #!/bin/sh
 # Print the S20P release identity embedded in this firmware image.
 if [ -f /etc/s20p-release ]; then
-	cat /etc/s20p-release
+	sed "s/^\([A-Z_]*\)='\(.*\)'$/\1=\2/" /etc/s20p-release
 else
 	cat /etc/openwrt_release 2>/dev/null
 fi
