@@ -90,6 +90,72 @@ sysupgrade -k /mnt/sd/fw-8dbb9464.bin
 8. 备份：`router-backup` v3 可运行；目标盘空间分级正确
 9. LuCI：登录、关键页面 200，版本信息正确
 
+## 从电脑恢复（备份/恢复功能已实现）
+
+结论先行：**备份 v3 + 一键恢复已实现并实测可用**，不是纸面功能。
+
+- 备份：`router-backup`（周期/内容/保留/位置/锁/空间分级）+ LuCI 页面
+- 恢复：`router-restore --check/--full/--data/--packages` + LuCI“同时恢复数据”
+- 已实测：模拟器备份→篡改→`--full` 恢复并重启；`--data` 不重启恢复；L0-03 升级模拟保留 Tailscale/frp/ttyd；截断包拒绝、stale 锁自愈、空间分级拒绝
+
+真机专用恢复包（旧固件备份已转换成 v3 格式）：
+
+```
+/mnt/sd/s20p-backup-20261208-pre-v1100/pre-flash/config-OWRT-20261208-v3.tar.gz
+/mnt/sd/s20p-backup-20261208-pre-v1100/pre-flash/config-OWRT-20261208-v3.tar.gz.sha256
+```
+
+内含：`s20p-backup.manifest`（MODE=mixed, DATA_PATHS=opt）、全部 `/etc/config/*`、`/etc/tailscale/tailscaled.state`、`/etc/notify.conf`、`/opt` 全量。
+
+### 情形 1：刷完 Tailscale 已回来（期望路径）
+
+```sh
+# 电脑上先校验证书包
+cd /home/rd203/s20p-backups/20261208-pre-v1100/pre-flash
+sha256sum -c config-OWRT-20261208-v3.tar.gz.sha256
+
+# 传回路由器 U 盘
+scp config-OWRT-20261208-v3.tar.gz* root@100.99.99.1:/mnt/sd/
+
+# SSH 登录后恢复
+ssh root@100.99.99.1
+cd /mnt/sd && sha256sum -c config-OWRT-20261208-v3.tar.gz.sha256
+/usr/sbin/router-restore --check /mnt/sd/config-OWRT-20261208-v3.tar.gz
+/usr/sbin/router-restore --full /mnt/sd/config-OWRT-20261208-v3.tar.gz
+```
+
+`--full` 会：停 Docker/Samba/aria2 → 解包 `/opt` → `sysupgrade -r` 恢复全部配置（含 Tailscale state、frps、ttyd、网络）→ 5 秒倒计时重启。
+
+### 情形 2：只恢复数据，不动配置
+
+```sh
+/usr/sbin/router-restore --data /mnt/sd/config-OWRT-20261208-v3.tar.gz
+```
+
+只解包 `/opt`，不重启，服务会自动拉起。
+
+### 情形 3：Tailscale 没回来
+
+按顺序尝试，不要上来就拆机刷分区：
+
+1. **DDNSTO LuCI**（需要机主本人微信扫码）：登录后进 LuCI，在“定时备份”页把 U 盘里的 v3 包加入列表并勾选“同时恢复数据”，或在“备份与更新”上传恢复。
+2. **同 LAN 电脑直连**：`ssh root@192.168.100.1`，然后执行情形 1 的恢复命令。
+3. **串口/U-Boot**：仅当前两条都不通才用，恢复 `p1–p5`/`boot0/1` 原始分区。
+
+注意：DDNSTO 的 200 只是页面可达，扫码授权必须机主本人完成，助手不能代替登录。
+
+### 刷完验收
+
+```sh
+s20p-version
+cat /etc/openwrt_release
+uci show tailscale | grep -E 'service_enabled|accept_routes|relay'
+tailscale status
+cat /var/etc/frps.ini
+/etc/init.d/ttyd status
+/usr/sbin/router-backup status
+```
+
 ## 回滚
 
 - 优先使用旧固件的 sysupgrade 镜像（如有）。
