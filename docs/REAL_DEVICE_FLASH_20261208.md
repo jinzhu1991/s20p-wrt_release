@@ -42,6 +42,24 @@
 - 真机 `/etc/sysupgrade.conf` 已包含 `/etc/notify.conf`，因此这台真机升级到 v1.1.0 不会触发 R3 里的旧版 notify 丢失问题；仍建议刷后核对 Webhook。
 - `/opt` 是独立 ext4 分区，sysupgrade 不会清空；`opt-full.tar.gz` 是额外保险。
 
+## 远程刷机的连接风险与回退
+
+当前到真机的 SSH 只走 Tailscale `100.99.99.1`，刷机重启后必然断开。不能假设它一定自动回来，必须先准备第二条管理通道。
+
+- **备用通道：DDNSTO LuCI**。真机 DDNSTO 已 connected，接入域名见设备 DDNSTO 页面（本机实测路径为 `https://<DDNSTO接入域名>/cgi-bin/luci/`），登录后管理页 200。它独立于 Tailscale，但依赖 WAN/PPPoE 和 DDNSTO 服务；`/etc/config/ddnsto` 在保留清单内。
+- **本机位置**：本机在 `192.168.5.19/24`，不在真机 LAN `192.168.100.0/24`，无法直连 `192.168.100.1`。最终兜底需要现场设备、同 LAN 主机或串口。
+- **刷机前演练**：建议先重启真机一次（不刷机），验证 Tailscale 和 DDNSTO 都能自动恢复；确认后再刷。
+- **Tailscale 没回来时**：用 DDNSTO LuCI 登录，在“计划任务”加一次性命令（如 `sleep 60; /etc/init.d/tailscale restart`），或“备份/刷机”恢复 `sysupgrade-backup.tar.gz`。
+- **DDNSTO 也不通时**：只能现场 LAN/串口；用本备份的 p1–p5、boot0/1 和 `opt-full.tar.gz` 恢复。
+
+已确认的保留项（真机 `sysupgrade -l`）：
+
+- `/etc/config/network`（PPPoE）、`/etc/config/tailscale`、`/etc/tailscale/tailscaled.state`
+- `/etc/config/ddnsto`、`/etc/rc.d/S99ddnsto`
+- `/etc/config/frps`、`/etc/config/ttyd`、`/etc/config/openclash`、`/etc/openclash/*`
+- `/etc/notify.conf`、`/etc/sysupgrade.conf`
+- `/opt` 为独立 ext4，sysupgrade 不清空
+
 ## 刷机命令
 
 ```sh
