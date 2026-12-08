@@ -37,6 +37,7 @@ manifest 中无 `mwan3` / `wanb`，符合单 WAN 决策。
 - 版本标识：`S20P-v1.1.0`、构建时间、git commit、`/etc/s20p-release`、`s20p-version`
 - OpenClash include：禁用时移除 firewall include，启用时补回，规避 `unreachable path`
 - Tailscale 切官方 1.104.6，保留 cleanup guard；旧配置补齐 LuCI 所需字段
+- Tailscale 自身流量：QuickStart 卡片与“Tailscale 流量”页新增本机节点流量（读取 `tailscale0` sysfs 计数），先本机、后其他节点
 - feed pin：官方 feed 与主要 custom feed 全部锁定 commit
 - LuCI 修复：通知空 URL、Tailscale 状态、Cloudflared 缺证书/日志、Lucky 权限误判、BusyBox hostname、启动后台任务脱离
 
