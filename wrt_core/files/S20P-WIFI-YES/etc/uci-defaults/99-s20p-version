@@ -4,6 +4,8 @@
 [ -f /etc/s20p-release ] || exit 0
 . /etc/s20p-release
 REV=${VERSION#v}
+DESC="S20P $VERSION ($BUILD_DATE, git $GIT_COMMIT)"
+EPOCH=${BUILD_EPOCH:-$(date +%s)}
 DAY=$(printf '%s' "$BUILD_DATE" | cut -d' ' -f1 | tr -d '-')
 case "$DAY" in *[!0-9]*|'') DAY="" ;; esac
 if [ -n "$DAY" ]; then
@@ -18,7 +20,30 @@ DISTRIB_RELEASE='S20P-$VERSION'
 DISTRIB_REVISION='$REVISION'
 DISTRIB_TARGET='mediatek/filogic'
 DISTRIB_ARCH='aarch64_cortex-a53'
-DISTRIB_DESCRIPTION='S20P $VERSION ($BUILD_DATE, git $GIT_COMMIT)'
+DISTRIB_DESCRIPTION='$DESC'
 DISTRIB_TAINTS='no-all busybox'
 EOF
+
+cat >/etc/os-release <<EOF2
+NAME="ImmortalWRT"
+VERSION="S20P-$VERSION"
+ID="immortalwrt"
+ID_LIKE="openwrt"
+PRETTY_NAME="$DESC"
+VERSION_ID="$VERSION"
+HOME_URL="https://immortalwrt.org/"
+BUG_URL="https://github.com/immortalwrt/immortalwrt/issues"
+SUPPORT_URL="https://github.com/immortalwrt/immortalwrt/discussions"
+FIRMWARE_URL="https://downloads.immortalwrt.org/"
+BUILD_ID="$REVISION"
+OPENWRT_BOARD="mediatek/filogic"
+OPENWRT_ARCH="aarch64_cortex-a53"
+OPENWRT_TAINTS="no-all busybox"
+OPENWRT_DEVICE_MANUFACTURER="ImmortalWRT"
+OPENWRT_DEVICE_MANUFACTURER_URL="https://immortalwrt.org/"
+OPENWRT_DEVICE_PRODUCT="Generic"
+OPENWRT_DEVICE_REVISION="v0"
+OPENWRT_RELEASE="$DESC"
+OPENWRT_BUILD_DATE="$EPOCH"
+EOF2
 exit 0
