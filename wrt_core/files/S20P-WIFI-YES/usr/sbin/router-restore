@@ -137,6 +137,23 @@ if [ "$do_packages" = "1" ]; then
 	fi
 fi
 
+# Refuse to start a data restore that cannot fit, otherwise tar can fail
+# halfway and leave a partially overwritten /opt.
+if [ "$do_data" = "1" ]; then
+	for p in $clean_paths; do
+		need=$(tar -tvzf "$f" "$p" 2>/dev/null | awk '$3 ~ /^[0-9]+$/ { s += $3 } END { print s + 0 }')
+		case "$need" in ''|*[!0-9]*) need=0 ;; esac
+		basedir="/$p"
+		[ -e "$basedir" ] || basedir=$(dirname "$basedir")
+		avail=$(df -Pk "$basedir" 2>/dev/null | awk 'NR==2 { print $4 }')
+		case "$avail" in ''|*[!0-9]*) avail=0 ;; esac
+		if [ "$need" -gt $((avail * 1024)) ]; then
+			echo "not enough space for $p: need $need bytes, available $((avail * 1024)) bytes" >&2
+			exit 1
+		fi
+	done
+fi
+
 if [ "$do_config" = "1" ]; then
 	sysupgrade -b "/tmp/pre-restore-$(date +%Y%m%d-%H%M%S).tar.gz" 2>/dev/null
 fi
