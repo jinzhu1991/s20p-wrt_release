@@ -1,6 +1,19 @@
 # S20P 模拟器验收记录（v1.1.0）
 
-更新时间：2026-12-08
+更新时间：2026-12-09
+
+## v1.1.1 最终镜像（2026-12-09）
+
+- 最终镜像 SHA256：`19fd1f92803803c3372655cd1cd97e423cfea16c40dbc96a2acce90730c1b32d`
+- 用最终镜像重建 `emmc-v111/s20p.emmc.img` 后冷启动，SSH 约 55 秒就绪；等 S99 守护 running 后冒烟：`PASS=47 FAIL=0`（过早在约 30 秒时跑会有一项 `tailscale-guard inactive`，守护起来后复跑全过）
+- 版本运行时：`v1.1.1`（构建时间 2026-12-09 17:04:45 CST），内核 `6.18.60`
+- zram-swap：`/dev/zram0` 约 994 MiB、lzo-rle，`free` 显示 Swap 约 995 MiB
+- AxonHub / luci-app-axonhub：未安装
+- OpenClash：`geo_auto_update`/`geosite_auto_update`/`geoip_auto_update`/`geoasn_auto_update`/`chnr_auto_update` 均为 `0`，crontab 无 `#openclash-cron-task`；包内只带 `Country.mmdb`/`GeoSite.dat`，`GeoIP.dat`/`ASN.mmdb` 首次使用时按需下载（与 v1.1.0 基线一致）
+- LuCI：`routerbackup`、`public_access`、`scriptmgr/scripts`、首页均 HTTP 200；`public_access?action=nginx_test` 的 GET 写操作返回 405
+- FastNet：`card/summary` HTTP 200（`state=ready`），仅监听 `127.0.0.1:3200`，8443 同源、8444 不监听
+- Tailscale（未登录新装）：`Settings applied successfully`，`ShieldsUp=true`，`RouteAll=false`，`RelayServerPort=nil`
+- fail2ban：3 个 jail（新增 `nginx-http-401`）
 
 最终镜像 SHA256：`fb7ac9f4b5bddd59f84befdb95ec5570b65202d700957d12565ebf683d1dac2d`
 
