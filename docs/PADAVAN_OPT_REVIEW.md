@@ -135,6 +135,73 @@ opt-script/
 - **root CGI**：Padavan 的 `www_sh` 直接 root 执行，攻击面大；我们的 LuCI 页面必须保持登录/权限控制。
 - **直接复制脚本**：大量 `iptables`、`nvram`、`cru`、`/etc/storage` 假设，复制过来只会制造兼容性问题。
 
+## Clash 细看
+
+Padavan 的 `script/Sh10_clash.sh` 基本是一个完整的 Clash 管理器：
+
+- 订阅地址、每 6 小时自动更新
+- 多核心（Premium/Mihomo Meta）、GeoIP/GeoSite 下载
+- HTTP/SOCKS/Mixed 端口、Dashboard、secret、日志级别
+- TPROXY/REDIRECT、UDP、路由自身流量、DNS（chinadns/dnsproxy）
+- 启动前 `clash -t` 配置校验
+- 进程 keepalive、配置指纹变化才重启
+- 与其他透明代理的互斥检测
+- 统一 `logger` 日志
+
+我们的 OpenClash 已经覆盖大部分：
+
+- `openclash.sh` 里有 `$CLASH -t -d ... -f ...` 配置校验
+- fake-ip/TProxy、Geo 自动更新、watchdog、Dashboard、配置备份都有
+- 当前是本地 `519-v2.yaml`，不是订阅配置，所以 `auto_update=0` 是正常的；以后切订阅再开自动更新
+
+可借鉴但不必搬代码：
+
+- 配置变更前备份 + 失败通知
+- 订阅更新失败重试/通知（如果以后用订阅）
+- 配置指纹变化才重启（OpenClash 已有类似机制）
+- 与其他代理的冲突提示（当前只有 OpenClash，不急）
+
+结论：**Clash 不换实现，继续用 OpenClash；只补“更新/重启失败通知”和“配置备份”这类运维能力。**
+
+## DDNS 细看
+
+Padavan 的 DDNS 是“一个提供商一个脚本”，例如：
+
+- `Sh42_aliddns.sh`、`Sh41_dnspod.sh`、`Sh44_cloudflare.sh`、`Sh43_huaweidns.sh`、`Sh49_qcloud.sh`
+- 每个脚本支持两个 IPv4 域名 + 一个 IPv6 域名
+- `arDdnsCheck` 先查当前记录，和本机 IP 比较，**只有变化才更新**
+- 支持 TTL、重复记录清理、API 签名、失败重试、`logger` 日志
+- `keep` 循环按 interval 检查
+
+我们的 `ddns-scripts 2.8.7` 更标准，已经支持：
+
+- `ip_source=script` + `/etc/ddns/get_v4.sh` / `get_v6.sh`
+- IPv6、多个 service、重试、日志、`lookup_host` 比较
+- 3322.org 和 dynv6.com 的 provider JSON
+
+当前配置里值得改的点：
+
+1. **IPv4 3322 的 `force_update=1` 且 `force_unit=minutes`、`force_interval=12`**
+   - 每 12 分钟强制更新一次，即使 IP 没变
+   - Padavan 是“变化才更新”
+   - 建议改成 `force_update=0`，保留 `check_interval=10~30` 分钟；需要时再加长周期强制刷新
+
+2. **IPv6 dynv6 也开了 `force_update=1`**
+   - 12 小时一次不算激进，但也可以改成 0
+   - 日志里出现过 `Updating IP at DDNS provider failed - starting retry`，目前记录已匹配，说明是瞬时失败/重试；建议加失败通知
+
+3. **dynv6 同时有 v4 和 v6 两个 section**
+   - 确认是否都需要；不需要的删掉，减少 API 调用
+
+4. **日志**
+   - `use_syslog=2` 只记错误；如果要审计，可改 `1` 或加独立日志
+   - `/var/log/ddns` 当前没有实际文件；日志主要在 syslog
+
+5. **通知**
+   - 我们有 `notify.sh`；可以加一个 DDNS 健康检查模板，检查 `/var/run/ddns/*.err`、`*.update` 和 `logread`，失败时推送
+
+结论：**DDNS 不换 ddns-scripts，保留标准实现；把 `force_update` 降下来，补失败通知和 IPv6 检查。** 不建议为了 dynv6 单独引入 ddns-go，除非后续要多提供商 Web UI。
+
 ## 对 scriptmgr 的下一步建议
 
 优先级从高到低：
