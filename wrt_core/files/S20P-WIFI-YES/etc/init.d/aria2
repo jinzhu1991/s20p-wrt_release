@@ -215,7 +215,8 @@ aria2_start() {
 	if [ -z "$enable_logging" ]; then
 		append_options "log" "log_level"
 	elif [ "$enable_logging" = "1" ]; then
-		log=${log:-"/var/log/aria2.log"}
+		# Logs go to USB via logdir (/mnt/sd/logs), never to eMMC/tmpfs-only paths.
+		log=${log:-"$(/usr/bin/logdir 2>/dev/null || echo /tmp/logs)/aria2.log"}
 
 		local log_dir
 		log_dir="$(dirname "$log")"

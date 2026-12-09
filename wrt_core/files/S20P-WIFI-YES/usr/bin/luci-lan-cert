@@ -1,0 +1,31 @@
+#!/bin/sh
+# Self-signed certificate for the default (LAN/Tailscale-name) 8443 server.
+# Covers the LAN IP and local hostnames so LAN HTTPS embedding (FastNet)
+# does not present the public dynv6 certificate.
+CERT=/etc/nginx/lan.crt
+KEY=/etc/nginx/lan.key
+
+lan_ip=$(ip -4 addr show br-lan 2>/dev/null | sed -n 's/.*inet \([0-9][0-9.]*\).*/\1/p' | head -n1)
+[ -n "$lan_ip" ] || lan_ip=192.168.100.1
+host_short=$(hostname 2>/dev/null | tr 'A-Z' 'a-z')
+[ -n "$host_short" ] || host_short=immortalwrt
+ts_name=$(tailscale status --json 2>/dev/null | jsonfilter -e '@.Self.DNSName' 2>/dev/null | sed 's/\.$//')
+san="IP:$lan_ip,DNS:$host_short"
+[ -n "$ts_name" ] && san="$san,DNS:$ts_name"
+
+if [ -s "$CERT" ] && [ -s "$KEY" ] &&
+	openssl x509 -in "$CERT" -noout -checkend 2592000 >/dev/null 2>&1 &&
+	openssl x509 -in "$CERT" -noout -ext subjectAltName 2>/dev/null | grep -q "IP Address:$lan_ip"; then
+	exit 0
+fi
+
+mkdir -p /etc/nginx
+openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
+	-subj "/CN=$host_short" \
+	-addext "subjectAltName=$san" \
+	-keyout "$KEY" -out "$CERT" >/dev/null 2>&1 || exit 1
+
+chmod 644 "$CERT"
+chmod 600 "$KEY"
+logger -t luci-public "Generated LAN certificate for $san"
+exit 0

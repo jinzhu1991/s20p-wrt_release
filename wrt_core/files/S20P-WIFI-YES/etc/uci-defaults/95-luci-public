@@ -26,9 +26,9 @@ uci -q delete nginx._lan.listen
 uci add_list nginx._lan.listen='8443 ssl default_server'
 uci add_list nginx._lan.listen='[::]:8443 ssl default_server'
 uci -q delete nginx._lan.include
-uci add_list nginx._lan.include='conf.d/*.locations'
-uci set nginx._lan.ssl_certificate='/etc/nginx/luci-public.crt'
-uci set nginx._lan.ssl_certificate_key='/etc/nginx/luci-public.key'
+uci add_list nginx._lan.include='conf.d/luci-common.locations'
+uci set nginx._lan.ssl_certificate='/etc/nginx/lan.crt'
+uci set nginx._lan.ssl_certificate_key='/etc/nginx/lan.key'
 uci set nginx._lan.ssl_session_cache='shared:SSL:32k'
 uci set nginx._lan.ssl_session_timeout='64m'
 uci set nginx._lan.access_log='/var/log/nginx/luci-access.log combined'
@@ -72,6 +72,7 @@ rm -f /etc/nginx/conf.d/luci.locations \
 	/usr/bin/luci-fastnet-cert
 [ -f /etc/nginx/conf.d/00-http.conf ] || printf 'server_names_hash_bucket_size 64;\n' > /etc/nginx/conf.d/00-http.conf
 /usr/bin/luci-f3322-cert || exit 1
+/usr/bin/luci-lan-cert || exit 1
 
 # Firewall rule for the public HTTPS port.
 found=0
@@ -128,8 +129,8 @@ touch "$CRON" 2>/dev/null
 add_line() {
 	grep -qF "$1" "$CRON" 2>/dev/null || printf '%s\n' "$1" >> "$CRON"
 }
-sed -i '\|/usr/bin/luci-public-cert && /etc/init.d/nginx reload # s20p-luci-cert|d' "$CRON" 2>/dev/null || true
-add_line '10 0 * * * /usr/bin/luci-public-cert && /usr/bin/luci-f3322-cert && /etc/init.d/nginx reload # s20p-luci-cert'
+sed -i '\|# s20p-luci-cert$|d' "$CRON" 2>/dev/null || true
+add_line '10 0 * * * /usr/bin/luci-public-cert && /usr/bin/luci-f3322-cert && /usr/bin/luci-lan-cert && /etc/init.d/nginx reload # s20p-luci-cert'
 add_line '*/15 * * * * /usr/bin/luci-log-rotate # s20p-luci-log'
 /etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1
 

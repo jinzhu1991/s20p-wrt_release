@@ -23,6 +23,7 @@ Internet
 ```
 
 - `uhttpd` 继续只监听 80，WAN 不放 80/443。
+- 默认服务器（IP/Tailscale 名访问）用 LAN 自签证书（SAN 含 `192.168.100.1` 与本机名，`luci-lan-cert` 生成），dynv6 专属服务器保留 LE 证书；LAN/Tailscale/loopback 来源由 nginx `geo` 跳过 Basic Auth（公网仍强制），LuCI 登录不受影响。LAN IP 首次访问需点一次“继续访问”接受自签证书，之后 FastNet 同源 iframe 不再重复登录。
 - 公网防火墙只有 8443/tcp；22/7681/9090/9080 均不公网。
 - DDNSTO 仍在运行，是另一条入口，不受本方案 Basic Auth/fail2ban 保护；如要求“唯一公网入口”，需单独停用 DDNSTO。
 
