@@ -7,7 +7,7 @@ add_header X-Content-Type-Options "nosniff" always;
 add_header X-Frame-Options "SAMEORIGIN" always;
 add_header Referrer-Policy "same-origin" always;
 
-# Empty realm (LAN/Tailscale/loopback sources, see 00-http.conf map) disables
+# "off" realm (LAN/Tailscale/loopback sources, see 00-http.conf geo) disables
 # Basic Auth there; public clients keep it.
 auth_basic $luci_auth_realm;
 auth_basic_user_file /etc/nginx/luci.htpasswd;
@@ -21,6 +21,11 @@ location ~ ^/(webui/|api/|ping$|upload$) {
     allow 100.64.0.0/10;
     allow fc00::/7;
     deny all;
+
+    # No X-Frame-Options on FastNet paths: the LAN HTTP page embeds this
+    # HTTPS UI cross-origin (different scheme/port), and SAMEORIGIN would
+    # block it. Defining any add_header here stops server-level inheritance.
+    add_header X-Content-Type-Options "nosniff" always;
 
     proxy_pass http://127.0.0.1:3200;
     proxy_http_version 1.1;
@@ -70,6 +75,7 @@ location /apps/fastnet/ {
     allow 100.64.0.0/10;
     allow fc00::/7;
     deny all;
+    add_header X-Content-Type-Options "nosniff" always;
 
     proxy_pass http://127.0.0.1:3200/;
     proxy_http_version 1.1;
