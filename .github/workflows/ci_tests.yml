@@ -1,0 +1,74 @@
+name: CI Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.0
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: Install Lua for controller tests
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+
+      - name: Focused regression tests
+        run: |
+          set -euo pipefail
+          for t in \
+            wrt_core/tests/test_router_restore.sh \
+            wrt_core/tests/test_maintenance_lock.sh \
+            wrt_core/tests/test_custom_feed_pin.sh \
+            wrt_core/tests/test_service_watchdog.sh \
+            wrt_core/tests/test_docker_nft_guard.sh \
+            wrt_core/tests/test_download_hash_fixup.sh \
+            wrt_core/tests/test_honk_luci_install.sh \
+            wrt_core/tests/test_honk_release.sh \
+            wrt_core/tests/test_lucky_release.sh \
+            wrt_core/tests/test_apk_upgrade_guard.sh \
+            wrt_core/tests/test_source_pins.sh \
+            wrt_core/tests/test_tailscale_migration.sh \
+            wrt_core/tests/test_tailscale_routes.sh \
+            wrt_core/tests/test_reachability_check.sh \
+            wrt_core/tests/test_notify_queue.sh \
+            wrt_core/tests/test_reachability_controller.sh; do
+            LC_ALL=C bash "$t"
+          done
+          python3 wrt_core/tests/test_channel_sync_playlist.py
+          python3 wrt_core/tests/test_channel_sync_security.py
+          python3 wrt_core/tests/test_epg_update_security.py
+          python3 wrt_core/tests/test_usb_mode.py
+
+      - name: Config preview
+        run: ./build.sh S20P-WIFI-YES config_preview
+
+      - name: Syntax checks
+        run: |
+          set -euo pipefail
+          bash -n build.sh wrt_core/update.sh
+          sh -n wrt_core/files/S20P-WIFI-YES/usr/lib/libmaintenance.sh
+          find wrt_core/modules wrt_core/ci -type f -name '*.sh' -print0 | xargs -0 -n1 bash -n
+          find wrt_core/files/S20P-WIFI-YES -type f \( -name '*.sh' -o -name 'rc.local' -o -path '*/etc/init.d/*' -o -path '*/etc/uci-defaults/*' -o -path '*/etc/hotplug.d/*' \) -print0 | \
+            xargs -0 -r -n1 sh -n
+          find wrt_core/files/S20P-WIFI-YES/usr/bin wrt_core/files/S20P-WIFI-YES/usr/sbin -type f -perm /111 ! -name '*.py' -print0 | \
+            xargs -0 -r -n1 sh -n
+          python3 -m py_compile wrt_core/files/S20P-WIFI-YES/usr/bin/channel_sync.py
+          git ls-files 'www/luci-static/*/quickstart/*.js' | while IFS= read -r f; do node --input-type=module --check < "$f"; done
+          git ls-files 'www/luci-static/resources/view/*.js' | while IFS= read -r f; do node --check < "$f"; done
+          git diff --check

@@ -64,7 +64,7 @@ Internet
   - `nginx-luci`：`/var/log/nginx/luci-access.log` 的 `POST /cgi-bin/luci` 403。
   - `nginx-http-401`：未携带或错误的 Basic Auth 导致的 401，防止无认证请求刷日志。
 - 参数：`maxretry=5`、`findtime=10m`、`bantime=1h`，递增到 1w；`ignoreip` 含 `127.0.0.1`、`192.168.100.0/24`、`100.64.0.0/10`。
-- 日志每 15 分钟检查一次，超过 1 MB 时保留末尾 512 KB，并 reload fail2ban。
+- 日志每 15 分钟检查一次，超过 1 MB 时保留末尾 512 KB，并 reload nginx/fail2ban。
 - 防火墙的 `/etc/firewall.fail2ban` include 已禁用：避免开机 S19 早于 nginx S80 启动 fail2ban，导致日志文件不存在；`inet f2b-table` 在 fw4 reload 后仍保留，不需要该 include。
 - 测试：`fail2ban-regex` 对 f3322 的 401 行、LuCI 403 行均匹配；两个 jail 均为 active。
 

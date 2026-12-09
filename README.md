@@ -17,12 +17,12 @@
 基础/系统：
 
 - Docker、iStore、LuCI、Samba4、UPnP、ttyd（网页终端，新装默认关闭）
-- Argon / Aurora 主题、TurboACC（MTK）、WOL Ultra、axonhub、quickstart
+- Argon / Aurora 主题、TurboACC（MTK）、标准 WOL、axonhub、quickstart
 
 网络/代理：
 
 - OpenClash + `mihomo-meta`（内核随固件附带，无需首次下载）
-- tailscale、frp/frps、ddnsto、easytier、lucky、nps
+- tailscale、frp/frps、ddnsto、easytier、lucky
 - ddns-scripts + luci-app-ddns，脚本固定优先读取 `pppoe-wan`
 - 单 WAN（mwan3/双拨已移除；未来 USB 移动 PoE 再单独评估）
 - smartdns、udpxy、igmpproxy
@@ -86,7 +86,7 @@ cd s20p-wrt_release
 
 ## 编译与测试流程
 
-见 [BUILD_CHECKLIST.md](BUILD_CHECKLIST.md)。当前验证记录见 [docs/VALIDATION.md](docs/VALIDATION.md)，刷机与回滚见 [docs/FLASH_GUIDE.md](docs/FLASH_GUIDE.md)。
+见 [BUILD_CHECKLIST.md](BUILD_CHECKLIST.md)。当前验证记录见 [docs/VALIDATION.md](docs/VALIDATION.md)，刷机与回滚见 [docs/FLASH_GUIDE.md](docs/FLASH_GUIDE.md)。每次 push/PR 会运行 `.github/workflows/ci_tests.yml` 的回归测试和语法检查。
 
 强制流程：
 
@@ -101,7 +101,7 @@ cd s20p-wrt_release
 - **硬件 offload 与 NAT1 互斥**：当前默认关闭 `flow_offloading` / `flow_offloading_hw`。
 - **单 WAN**：只保留 `pppoe-wan`；mwan3、wanb、双拨配置不再集成。
 - **新装无 root 密码**：首次启动请先设置密码，再启用 ttyd / OpenClash 管理入口。
-- **备份含敏感信息**：DDNS、Wi-Fi 等配置会进入备份，U 盘需妥善保管。备份不包含 Docker 数据目录。
+- **备份含敏感信息**：DDNS、Wi-Fi 等配置会进入备份，U 盘需妥善保管。Docker 数据目录可按需单独勾选备份。
 - **Docker data-root**：需放在 ext4 且有足够空间；vfat 不支持 symlink，overlay 根目录只有约 320 MB。
 - **真机刷机仍需谨慎**：刷前备份 GPT、factory、配置和 Docker 数据；确认回滚方案。
 
@@ -121,7 +121,7 @@ GPL-3.0（继承自上游项目）。再发布时请保留版权、作者署名�
 
 ## 下载
 
-正式固件：**GitHub Releases → `v1.0.1`**（当前稳定版；`v1.0.2` 正在构建/验收，发布后以 v1.0.2 为准）
+正式固件：**GitHub Releases → `v1.1.0`**（当前真机基线；后续稳定性修复已进入 `main`，待下一版构建）
 
 - `immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin`
 - `SHA256SUMS`（下载后执行 `sha256sum -c SHA256SUMS`）

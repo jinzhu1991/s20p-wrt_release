@@ -45,7 +45,7 @@ QuickStart 首页的“磁贴编辑”支持外部卡片（`quickstart-card-v1`�
 
 ```text
 usr/share/quickstart/cards.d/tailscale.json
-www/luci-static/tailscale/quickstart/card.b31d7e60.js
+www/luci-static/tailscale/quickstart/card.62b62f06.js
 usr/lib/lua/luci/controller/tailscale_card.lua
 ```
 
@@ -55,7 +55,7 @@ usr/lib/lua/luci/controller/tailscale_card.lua
 /cgi-bin/luci/admin/services/tailscale/card/summary
 ```
 
-磁贴每 3 秒拉取一次，只显示在线节点和实时速率，默认最多 4 行；摘要形态最多 2 行。磁贴底部“查看全部”打开完整页面。QuickStart 的卡片注册接口已返回 `plugin.tailscale`，说明清单被正确识别。
+磁贴每 3 秒拉取一次，只显示在线节点和实时速率，默认最多 8 行；摘要形态最多 2 行。磁贴底部“查看全部”打开完整页面。QuickStart 的卡片注册接口已返回 `plugin.tailscale`，说明清单被正确识别。
 
 ## 详细页面：Tailscale 节点流量
 

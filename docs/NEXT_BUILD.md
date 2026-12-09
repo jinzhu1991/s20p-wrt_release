@@ -1,6 +1,6 @@
-# S20P 下一版固件梳理（v1.0.2 稳定版）
+# S20P 下一版固件梳理（稳定性修订版）
 
-更新时间：2026-12-08
+更新时间：2026-12-09
 
 **最终状态：v1.1.0 已构建并验证完成，SHA256 `fb7ac9f4b5bddd59f84befdb95ec5570b65202d700957d12565ebf683d1dac2d`，git `73c2692`。发布说明见 `docs/RELEASE_v1.1.0.md`。**
 
@@ -14,6 +14,15 @@
 - **P0 守护脚本（2026-12-09 真机已验证）**：DDNS 改为变化才更新（`force_update=0`）+ `ddns-health.sh`；新增 `service-watchdog.sh`（Tailscale/frps/ttyd/OpenClash/scriptmgr/cron/标准 WOL）和 `openclash-guard.sh`（配置快照 + 致命日志通知）。见 `docs/P0_GUARDS_20261209.md`。
 - **公网 LuCI（2026-12-09 真机已验证）**：`nginx-ssl` 只监听 8443，HTTPS + Basic Auth + fail2ban；dynv6 用 Let's Encrypt DNS-01（RSA/YR2 链），f3322 用 10 年自签证书（家宽 80/443 被封、3322 无 DNS API）；两个域名都过 Basic Auth/fail2ban。见 `docs/PUBLIC_LUCI_20261209.md`。
 - **FastNet 预装 + 8443 同源嵌入（2026-12-09 真机已验证）**：FastNet 0.8.10 二进制构建时从 KoolCenter 下载并 SHA256 校验；LuCI 页面、QuickStart 卡片、nginx 8443 同源 location 进 overlay。FastNet 只监听 `127.0.0.1:3200`，首页测速 iframe 走 `https://host:8443/webui/`，不新增 8444、不开放 3200；FastNet 路径仅 LAN/Tailscale，公网 LuCI 不受影响。见 `docs/PUBLIC_LUCI_20261209.md`。
+- **稳定性修订（2026-12-09 已部署真机，待下一版构建）**：
+  - 备份、恢复、USB 切换、安全重启共用维护锁；Cron 写入串行化。
+  - mixed 备份仅恢复配置时过滤数据成员；恢复任务显示真实状态/日志，失败不假报重启。
+  - USB 模式切换检查返回值并回滚；频道/EPG 下载限大小、限空间、禁重定向并流式处理。
+  - Lucky 与活跃源码固定提交/哈希；OpenWrt snapshot APK 增加 base/kernel/kmod ABI 守卫。
+  - 修正 `compile_base.config` 反向覆盖标准 WOL 的问题，并增加必需包构建校验。
+  - Tailscale 迁移保留运行时安全/DNS/路由状态；路由守护精确校验并恢复 peer 子网路由。
+  - reachability 使用 flock 和配置代次；通知队列串行、有限重试并支持死信。
+  - 新增 `CI Tests` 工作流和对应回归测试。
 
 历史记录（v1.0.2 → v1.1.0 梳理）：
 当前真机：ImmortalWRT SNAPSHOT `r0-2800922`，内核 `6.18.60`
@@ -180,7 +189,7 @@ owrt/files/etc/hotplug.d/iface/99-wanb-mwan3-route
 
 1. **taskplan status**：加 `EXTRA_COMMANDS="status"` + `EXTRA_HELP`，让 `/etc/init.d/taskplan status` 返回 `running/disabled`。
 2. **FastNet**：下一版预装。二进制 0.8.10 构建时从 KoolCenter 下载并 SHA256 校验；LuCI 页面、QuickStart 卡片、8443 同源 location 进 overlay；FastNet 只监听 `127.0.0.1:3200`，不启用 LinkEase 服务。
-3. **WAN 暴露面**：保留配置升级会保留 8025/18065/3200/6881-6999/6000/41641/500；干净刷机不会自动生成。需要决定是否加一个默认 firewall uci-defaults，或只写文档。
+3. **WAN 暴露面**：保留配置升级会保留 8025/18065/6881-6999/6000/41641/500；FastNet 3200 已关闭，干净刷机不会自动生成这些历史规则。需要决定是否加一个默认 firewall uci-defaults，或只写文档。
 4. **ysp-live**：`/opt/ysp` 持久化，补 init + python3；如果 `/opt` 被清空，服务应安静退出，不 crash loop。
 5. **备份任务**：`backup.main.enabled=0`，当前只有手动备份。决定是否改为每天 03:00 自动备份到 `/opt/backup` 或 `/mnt/sd`。
 6. **nlbwmon 周期**：`database_interval=2026-12-01/30` 是固定日期，跨月/跨年可能显示奇怪；可改回 `1` 或动态月份，但先观察，不是刷机阻塞项。
@@ -191,7 +200,7 @@ owrt/files/etc/hotplug.d/iface/99-wanb-mwan3-route
 
 - **B-001 USB 2.0/3.0 切换**：已实现 `usb2-port1/disable` 切换，默认 3.0；真机验证 5000↔480 可逆。
 - **B-003 IPTV hotplug/ts-route-fix**：现在由 `igmpproxy-guard` + `tailscale-route-guard` + `iptvguard` 覆盖，可关闭为“已被替代”。
-- **Tailscale accept_routes**：如果确实使用 peer 子网（192.168.5.0/24、10.0.1.0/24），保持 `accept_routes=1`；否则可关。
+- **Tailscale accept_routes**：当前只使用 `192.168.5.0/24`；`10.0.1.0/24` 已从控制面板移除。
 - **nlbwmon 周期标签**：需要改 timing.c 或接受 UTC 偏差。
 - **每日 03:12 重启**：保留 `safereboot.sh` 则更安全；不需要就移除 cron。
 
@@ -245,7 +254,7 @@ Docker     dockerd running，data-root /opt/docker
 nlbwmon    periods 有当前周期
 定时任务   crontab 含 iptvguard/netguard/channel_sync/epg_update/iptvcheck
 ysp-live   8767 监听，5 个频道可拉流（/opt/ysp 存在时）
-WAN 端口   8897 不再放行；3200/6881-6999 按需保留；公网只开 8443
+WAN 端口   8897/3200/8444 不再放行；6881-6999 按需保留；LuCI 公网入口为 8443
 公网 LuCI  https://saldm.dynv6.net:8443 证书有效；https://saldm.f3322.net:8443 自签可继续；两者 401→200
 fail2ban   两个 jail active；错误 Basic Auth 5 次后 nftables drop 8443
 FastNet    127.0.0.1:3200 监听；Tailscale https://saldm.dynv6.net:8443/webui/ 200；公网 /webui/ 403；8444/3200 不对公网
