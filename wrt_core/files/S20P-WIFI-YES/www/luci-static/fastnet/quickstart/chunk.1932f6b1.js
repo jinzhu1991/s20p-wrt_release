@@ -41,7 +41,7 @@ const j = ".fn-web-dialog{width:100%;min-width:0;min-height:0;display:flex;flex-
     function z() {
       clearTimeout(c), c = setTimeout(() => {
         f.value || (n.value = !0);
-      }, 15e3);
+      }, 6e4);
     }
     function T() {
       return S(this, null, function* () {
