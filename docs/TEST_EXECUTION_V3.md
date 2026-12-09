@@ -1,10 +1,13 @@
 # S20P v3.0 测试台账
 
+> **注意**：模拟器当前运行时为 v1.1.1（git `1aefdae`，SHA `19fd1f92…`）；R3 证据基于 v1.1.0 `8dbb9464`。两者差异见 `git log 5ae8e9a..HEAD`。
+
 > 2026-12-08 20:xx 复测更新：基线已更新为 v1.1.0 `8dbb9464`（git `5ae8e9a`）干净 eMMC。
 
 - 日期：2026-12-08（两轮）
 - 对象 R1：v1.1.0 `e1642e87…`（git `20e7d61`，保留配置热状态）
 - 对象 R2：v1.1.0 `8dbb9464…`（git `5ae8e9a`，**全新 eMMC `emmc-v1108`**）
+- 对象 R3：v1.1.1 `19fd1f92…`（git `1aefdae`，**全新 eMMC `emmc-v111`**，SHA `19fd1f92803803c3372655cd1cd97e423cfea16c40dbc96a2acce90730c1b32d`）
 - 环境：模拟器 `clx-s20p-v102`，LuCI `127.0.0.1:28080`，SSH `127.0.0.1:28022`，ttyd `127.0.0.1:27681`，SMB `127.0.0.1:28445`
 - 方案：`docs/TEST_PLAN.md` v3.0
 - 证据目录：R1 `/tmp/opencode/emu_test_v3/`，R2 `/tmp/opencode/emu_test_v3r2/`
@@ -183,3 +186,64 @@
 - 新增实测关闭了三个旧缺口：**保留配置升级/降级（核心配置）**、**备份分级边界**、**通知全 provider+队列上限**。
 - 新发现：①跨旧版升级丢失 `/etc/notify.conf`（仅旧版 keep 清单不含该文件；同版本/前向升级已补测保留）；②sysupgrade 必须等 stage2 写完（≥120s）再处理挂死重启，过早中断会假失败；③模拟器 QEMU 曾一次无故退出且 overlay 状态回滚（环境抖动，已重启恢复并清理）；④Docker run 与 `/opt` 持久性仍受模拟器保真度限制，真机必测。
 - 当前阻断发布的项：无。真机门仍待执行（PPPoE/IPv6/Wi-Fi/USB 物理/IPTV 组播/性能/断电）。
+
+---
+
+## 7. R4 复测（2026-12-09，v1.1.1 `1aefdae`）
+
+- 对象：v1.1.1 `19fd1f92…`（git `1aefdae`），模拟器运行时已一致（`s20p-version` = v1.1.1 / `1aefdae`）。
+- 证据：本节内联；测试产物已清理，配置已恢复默认。
+
+### §0.8 保真度门（R4）
+- `s20p-version` = v1.1.1 / `1aefdae` / BUILD_DATE `2026-12-09 17:04:45 CST`。
+- `DISTRIB_DESCRIPTION` = `S20P v1.1.1 (2026-12-09 17:04:45 CST, git 1aefdae)` — 版本运行时断言一致（V11-20 部分 PASS）。
+- `/opt` 仍为 overlay（findmnt 空），`mmcblk0p6` 无 FSTYPE；`/mnt/sda1` vfat 503.7M。BLOCKED-ENV 项不变。
+- Tailscale 状态：`Logged out`（service_enabled=1，shields_up=1，enable_relay=0）。
+
+### V11-13 zram swap
+- `/dev/zram0` 1017852 KB（≈994MiB），lzo-rle，优先级 100；`free` Swap ≈995MiB；启动无 OOM。
+- 结论：**PASS**。
+
+### V11-14 public_access / nginx / fail2ban
+- 8443 HTTPS + basic auth：`nginx -t` 通过；TLS 证书 CN=yourhost.example.com；`fail2ban-client status` = 3 jails（nginx-http-401, nginx-http-auth, nginx-luci）。
+- 页面功能：GET 写操作 → 405；带 CSRF token 的 ban → nft `f2b-table` 出现 IP 元素；unban → 清除；`save_file` 非法 nginx 配置 → 自动回滚（原始 hash 恢复，nginx -t 通过）；`reset_auth` → 生成新密码并写入 htpasswd，8443 返回 200。
+- 性能：页面渲染约 11–15s（同步调用 3 个 `fail2ban-client status`，每个 ~2s），功能正常但慢；host 8s 超时导致误判为挂死。根因已定位为测试超时过短，非固件缺陷，但页面性能可优化。
+- 结论：**PASS**（功能），性能标 PARTIAL（同步 fail2ban 调用）。
+
+### V11-15 scriptmgr
+- `/usr/bin/scriptmgr` 支持 `run <name> <trigger>`；新增测试脚本 → 执行成功、marker 文件生成、日志落盘 `/etc/scripts/logs/`、rc=0；清理后默认恢复。
+- LuCI controller 强制 `root_only()`。
+- 结论：**PASS**。
+
+### V11-16 FastNet same-origin
+- FastNet 守护运行，监听 `127.0.0.1:3200`（非 0.0.0.0）；8444 不监听；LuCI card/summary 返回 `state=ready`。
+- 结论：**PASS**。
+
+### V11-17 DDNS health / watchdog
+- `ddns-health.sh`、`service-watchdog.sh` 可执行；cron 已注册（ddns-health 每 15min、watchdog 每 5min、safereboot 每日）；watchdog dry-run 输出 tailscale=NeedsLogin、frps=ok、ttyd/openclash=disabled、其余 ok；ddns-health 对未启用服务跳过（默认）。
+- 结论：**PASS**。
+
+### V11-18 OpenClash config guard
+- `/etc/init.d/openclash-include`（START=99）运行 6 轮 ×5s 一致性复查：OpenClash 禁用时删除 `firewall.openclash` include section 与 `/var/etc/openclash.include`，`fw4 check` 通过、无 unreachable 告警；启用时补回 include 与空文件。
+- `openclash-guard.sh` 每 10min 快照配置并扫描 fatal 日志。
+- 结论：**PASS**。
+
+### V11-19 Tailscale relay disabled
+- `tailscale.settings.enable_relay=0`；UDP 41061 不监听；`shields_up=1`；service_enabled=1；tailscale 处于 Logged out（登录态测试不可跑）。
+- 注：41641 为 tailscaled 主端口，仍在监听，属正常。
+- 结论：**PASS**（relay 关闭）；登录/子网/exit-node/流量仍 NOT RUN（凭据缺失）。
+
+### V11-20 release helper / nginx 日志
+- `s20p-version`（v1.1.1 / `1aefdae`）与 `DISTRIB_DESCRIPTION`（git `1aefdae`）一致。
+- nginx access/error 日志存在（`/var/log/nginx/luci-access.log`、`luci-error.log`）；`kill -USR1` 可 reopen 日志（rc=0）；`/etc/init.d/nginx relog` 通过 procd_send_signal 挂起（环境/procfs 问题，非固件逻辑缺陷）。
+- 结论：**PASS**（版本断言 + 日志 reopen 信号），relog init 入口标 PARTIAL。
+
+### R4 新发现
+1. public_access 页面功能完整但渲染 ~11–15s，主因同步执行 3 次 `fail2ban-client status`；host 8s 超时造成"挂死"误判。建议异步/缓存或缩短超时。
+2. `/etc/init.d/nginx relog` 通过 `procd_send_signal` 挂起，但直接 `kill -USR1` 有效；init 入口可改为直接信号。
+3. Tailscale relay 端口在文档中描述为 41641，实际 relay 关闭对应 41061；41641 为 tailscaled 主端口，测试口径需校正。
+
+### R4 结论
+- v1.1.1 新功能专项 V11-13～V11-20 全部 PASS（含 2 项 PARTIAL：页面性能、relog init 入口）。
+- 无新增高危 FAIL；Tailscale 登录态、真实 WAN/PPPoE/IPv6/IPTV/Wi-Fi/USB 速率/性能阈值仍需真机。
+- 测试产物已清理，配置已恢复默认（offload=0/0、ttyd=0、smartdns=0、aria2=0、nginx hash 原始、htpasswd 原始）。

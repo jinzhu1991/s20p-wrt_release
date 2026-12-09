@@ -1,8 +1,9 @@
 # S20P 测试覆盖矩阵与 v3.0 分层计划（复盘）
 
 - 日期：2026-12-08
-- 当前最新固件：**v1.1.0**，SHA256 `8dbb94649a5d26969b86d3afb88ac6a9bff831f1517887947be3b31b349a106d`，git `5ae8e9a`
-- 当前测试方案：`docs/TEST_PLAN.md` v3.1（v1.1.0 基线；v2.1 归档为 `docs/TEST_PLAN_V2.1.md`）
+- 当前最新固件：**v1.1.1**，SHA256 `19fd1f92803803c3372655cd1cd97e423cfea16c40dbc96a2acce90730c1b32d`，git `1aefdae`
+- 当前测试方案：`docs/TEST_PLAN.md` v3.1（基线 SHA/git 必须随当前固件刷新；v2.1 归档为 `docs/TEST_PLAN_V2.1.md`）
+- v1.1.1 新增功能：zram swap、public_access（nginx/fail2ban/TLS/acme）、scriptmgr、FastNet same-origin、DDNS health watchdog、OpenClash config guard、Tailscale relay 关闭、release helper/nginx 日志。
 - 结论：v2.1 的用例数量不少，但它是“按历史用例清单”组织的，不是“按功能层 + 风险维度”组织的；v3.0 已按 L0–L7 × 9 维重构，并补齐 v1.1.0 新功能、升级/恢复、安全与性能缺口。
 - 使用说明（v3.1）：本文 §1 是“功能×风险”清单（保真度盘点），不是当前状态；`现有覆盖` 列的 A–H 引用为 v3.0 编写时的历史口径。当前是否通过以 `docs/TEST_EXECUTION_V3.md` 为准，判定口径见 TEST_PLAN §0.6。§2 是对 v2.1 的复盘，不要当作 v3.x 的现行缺陷清单。
 

@@ -1,8 +1,11 @@
 # S20P 固件测试方案 v3.1（分层覆盖修订版）
 
+> **当前基线已更新到 v1.1.1**（SHA `19fd1f92803803c3372655cd1cd97e423cfea16c40dbc96a2acce90730c1b32d`，git `1aefdae`，BUILD_DATE `2026-12-09 17:04:45 CST`）。v3.0/v3.1 的目标 SHA 需随 `docs/RELEASE` 与 `s20p-version` 三方同步刷新。
+
 - 日期：2026-12-08
-- 目标：**v1.1.0**，SHA256 `8dbb94649a5d26969b86d3afb88ac6a9bff831f1517887947be3b31b349a106d`，git `5ae8e9a`，内核 `6.18.60`
+- 目标：**v1.1.1**，SHA256 `19fd1f92803803c3372655cd1cd97e423cfea16c40dbc96a2acce90730c1b32d`，git `1aefdae`，内核 `6.18.60`（当前运行时已一致）
 - 基线生成规则：SHA/git 只作为本轮冻结点；每次重建必须用 `sha256sum`、`docs/RELEASE_v1.1.0.md`、`s20p-version` 三方一致性重新生成基线，禁止只改其中一处。
+- v1.1.1 新增功能专项（必须补用例）：zram swap、public_access/nginx/fail2ban、scriptmgr、FastNet same-origin、DDNS health/watchdog、OpenClash config guard、Tailscale relay 关闭、release helper 与 nginx 日志。
 - 历史：v2.1 详细用例保留在 `docs/TEST_PLAN_V2.1.md`；本文件是当前执行方案。
 - 配套：`docs/TEST_COVERAGE_MATRIX.md`（覆盖矩阵）、`docs/TEST_EXECUTION_V2.md`（v1.0.2/v1.1 台账）、`docs/LUCI_UI_TEST.md`、`docs/BACKUP.md`、`docs/NOTIFY.md`。
 - 原则：**不把 HTTP 200 / 进程存活 / 端口监听当充分条件**；每条功能必须有数据面、配置面、日志面或安全面证据。
@@ -102,6 +105,8 @@
 ## 1. P0 详细用例
 
 ### L0-01 产物、版本与 rootfs 清洁
+
+> 基线注意：当前仓库 `firmware/...bin` SHA `19fd1f92…`，模拟器运行时为 v1.1.1 `1aefdae`（`emmc-v111`，2026-12-09 冷启动验证一致）。
 
 - 前置：v1.1.0 构建完成；`sha256sum`/`tar`/`unsquashfs` 可用。
 - 步骤：
@@ -356,10 +361,25 @@
 
 ---
 
-## 3. v1.1.0 新功能专项（必须单独过）
+## 3. v1.1.x 新功能专项（必须单独过）
+
+### 3.1 v1.1.1 新增功能专项
 
 | ID | 功能 | 精确预期 |
 |---|---|---|
+| V11-13 | zram swap | `/dev/zram0` 约 994MiB、lzo-rle；`free` Swap ≈995MiB；启动无 OOM；低内存压力下仍可用 |
+| V11-14 | public_access/nginx/fail2ban | 8443 HTTPS + basic auth；`nginx -t` 通过；3 jails；`nginx-http-401` 日志抓取；IP ban/unban；文件保存/回滚；GET 写操作 405 |
+| V11-15 | scriptmgr | 脚本列表/执行/日志/权限；非 root 拒绝；长任务不拖启动 |
+| V11-16 | FastNet same-origin | 仅 127.0.0.1:3200；8443 同源；8444 不监听；card/summary `state=ready` |
+| V11-17 | DDNS health/watchdog | `ddns` 服务健康、失败重试、watchdog 重启、日志 |
+| V11-18 | OpenClash config guard | 禁用时移除 include，启用补回，开机 30s 复查，无 unreachable 告警 |
+| V11-19 | Tailscale relay 关闭 | peer relay UDP 41061 不监听（41641 为 tailscaled 直连主端口，必须监听）；`RelayServerPort=nil`；shields-up/accept-routes 策略正确 |
+| V11-20 | release helper/nginx 日志 | nginx error/access 日志 reopen；`s20p-version` 与 `DISTRIB_DESCRIPTION` 一致；版本运行时断言 |
+
+
+### 3.2 v1.1.0 新功能专项
+
+| ID | 功能 | 精确预期 |
 | V11-01 | 备份 v3 manifest | 归档含 `s20p-backup.manifest`，MODE/DATA_PATHS 正确 |
 | V11-02 | 恢复数据 | `/opt`、Docker 卷、IPTV、自定义路径恢复；系统路径拒绝 |
 | V11-03 | 恢复失败回滚 | 空间不足/校验失败/中断后服务与数据可回滚 |
@@ -372,6 +392,7 @@
 | V11-10 | feed pin | 官方/custom feed commit 固定；feeds update 不漂移 |
 | V11-11 | LuCI 修复回归 | 通知空 URL、Tailscale 状态、Cloudflared、Lucky、BusyBox hostname |
 | V11-12 | 备份锁/safereboot | 备份中 safereboot 等待/放弃；stale 锁恢复 |
+
 
 ---
 
