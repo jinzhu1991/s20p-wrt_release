@@ -1,0 +1,10 @@
+#!/bin/sh
+# Docker software stays installed but does not run by default.
+# Enable later with: uci set dockerd.globals.auto_start=1; uci commit dockerd;
+#                    /etc/init.d/dockerd enable; /etc/init.d/dockerd start
+if uci -q get dockerd.globals >/dev/null 2>&1; then
+	uci set dockerd.globals.auto_start=0
+	uci commit dockerd
+fi
+/etc/init.d/dockerd disable >/dev/null 2>&1 || true
+exit 0

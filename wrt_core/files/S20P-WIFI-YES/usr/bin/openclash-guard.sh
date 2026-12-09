@@ -28,6 +28,23 @@ notify() {
 
 rotate
 
+# Fresh installs ship without GeoIP.dat/ASN.mmdb and OpenClash's init does
+# not download them (only the core and chnroute). Fetch them once when
+# missing; periodic refresh stays manual to avoid weekly eMMC writes.
+if [ "$(uci -q get openclash.config.enable 2>/dev/null)" = "1" ]; then
+	for kind in geoip geoasn; do
+		case "$kind" in
+			geoip) data_file="$CONF_DIR/GeoIP.dat" ;;
+			geoasn) data_file="$CONF_DIR/ASN.mmdb" ;;
+		esac
+		if [ ! -e "$data_file" ]; then
+			log "$data_file missing; downloading via openclash_geo.sh $kind"
+			/usr/share/openclash/openclash_geo.sh "$kind" >/dev/null 2>&1 || \
+				log "$kind download failed"
+		fi
+	done
+fi
+
 files=$(find "$CONF_DIR" -maxdepth 2 -type f \( -name '*.yaml' -o -name '*.yml' \) ! -path "$BACKUP_DIR/*" 2>/dev/null | sort)
 files_rel=$(mktemp) || exit 1
 trap 'rm -f "$files_rel"' EXIT
