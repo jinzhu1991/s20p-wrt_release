@@ -440,9 +440,9 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 ---
 
-## B-032 Tailscale Peer Relay 防火墙（2026-12-09）
+## B-032 Tailscale 直连防火墙 / Peer Relay 关闭（2026-12-09）
 
-- WAN 放行 **UDP 41061**，保留 **UDP 41641** 直连。
-- `etc/uci-defaults/88-tailscale-firewall` 首次启动自动补齐 `Tailscale-Direct` 与 `Tailscale-Peer-Relay` 两条规则。
-- Tailscale Peer Relay 只对同一 tailnet 内、ACL 授予 `tailscale.com/cap/relay` 的设备开放；公网扫描流量无法把它当普通 UDP 代理使用。
+- 保留 **UDP 41641** 直连；**UDP 41061 Peer Relay 已关闭**，WAN 规则和监听均已移除。
+- `etc/uci-defaults/88-tailscale-firewall` 首次启动只确保 `Tailscale-Direct`，并清理旧 `Tailscale-Peer-Relay`/41061 规则。
+- `etc/hotplug.d/iface/90-tailscale-route-guard` 在 tailscale0 启动时显式执行 `tailscale set --relay-server-port=""`，避免旧状态残留 41061 监听。
 - `rd203` 已在控制面板取消 `10.0.1.0/24` 通告；路由器路由表只剩 `192.168.5.0/24`，无需额外路由过滤。
