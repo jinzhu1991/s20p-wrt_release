@@ -8,8 +8,8 @@
 # auto:           same as usb3 for now (let the hardware negotiate).
 #
 # Changing the port disconnects USB storage. The script stops aria2/Samba,
-# unmounts /mnt/sd, switches, then remounts and restarts them. If the disk is
-# busy, it aborts without touching the port.
+# unmounts every mounted /mnt/* partition, switches, then remounts and restarts
+# them. If the disk is busy, it aborts without touching the port.
 
 CONF=usb_mode
 PORT_GLOB="/sys/bus/usb/devices/usb2/*/usb2-port*/disable"
@@ -18,6 +18,13 @@ XHCI_DRV=/sys/bus/platform/drivers/xhci-mtk
 
 log() {
 	logger -t usb-mode "$*"
+}
+
+valid_mode() {
+	case "$1" in
+		usb2|usb3|auto) return 0 ;;
+		*) echo "Invalid mode: $1" >&2; return 1 ;;
+	esac
 }
 
 find_port() {
@@ -33,20 +40,22 @@ current_mode() {
 }
 
 set_port() {
-	local p
+	local p actual
 	p=$(find_port) || {
 		echo "USB3 port control not found" >&2
 		return 1
 	}
-	echo "$1" >"$p" || return 1
+	printf '%s\n' "$1" >"$p" || return 1
+	actual=$(cat "$p" 2>/dev/null) || return 1
+	[ "$actual" = "$1" ] || return 1
 	log "USB3 port disable=$1"
 }
 
 rebind_xhci() {
-	[ -w "$XHCI_DRV/unbind" ] || return 1
-	echo "$XHCI_DEV" >"$XHCI_DRV/unbind" 2>/dev/null || return 1
-	sleep 1
-	echo "$XHCI_DEV" >"$XHCI_DRV/bind" 2>/dev/null || return 1
+	[ -w "$XHCI_DRV/unbind" ] && [ -w "$XHCI_DRV/bind" ] || return 1
+	printf '%s\n' "$XHCI_DEV" >"$XHCI_DRV/unbind" 2>/dev/null || return 1
+	sleep 1 || return 1
+	printf '%s\n' "$XHCI_DEV" >"$XHCI_DRV/bind" 2>/dev/null || return 1
 	sleep 3
 }
 
@@ -58,16 +67,21 @@ usb_speed() {
 	echo unknown
 }
 
-sd_mount() {
-	local m
-	for m in /mnt/sd /mnt/sda1; do
-		mountpoint -q "$m" 2>/dev/null && { echo "$m"; return 0; }
+sd_mounts() {
+	local m seen=
+	for m in /mnt/sd /mnt/sda1 /mnt/*; do
+		[ -d "$m" ] || continue
+		mountpoint -q "$m" 2>/dev/null || continue
+		case "$seen" in
+			*"|$m|"*) continue ;;
+		esac
+		seen="$seen|$m|"
+		printf '%s\n' "$m"
 	done
-	return 1
 }
 
 sd_mounted() {
-	sd_mount >/dev/null 2>&1
+	[ -n "$(sd_mounts 2>/dev/null)" ]
 }
 
 stop_storage() {
@@ -82,18 +96,51 @@ start_storage() {
 }
 
 remount_sd() {
-	[ -x /sbin/block ] && /sbin/block mount >/dev/null 2>&1
+	local m rc=0
+	[ -x /sbin/block ] || return 1
+	/sbin/block mount >/dev/null 2>&1 || rc=1
+	for m in "$@"; do
+		mountpoint -q "$m" 2>/dev/null || rc=1
+	done
+	return "$rc"
+}
+
+remount_list() {
+	local mounts="$1" old_ifs
+	old_ifs=$IFS
+	IFS='
+'
+	set -- $mounts
+	IFS=$old_ifs
+	remount_sd "$@"
+}
+
+restore_storage() {
+	local mounts="$1" old_disable="${2:-}" rc=0
+	if [ -n "$old_disable" ]; then
+		set_port "$old_disable" || {
+			log "failed to roll back USB3 port disable=$old_disable"
+			rc=1
+		}
+		[ "$old_disable" != "0" ] || rebind_xhci || rc=1
+	fi
+	if [ -n "$mounts" ]; then
+		remount_list "$mounts" || {
+			log "failed to remount storage after rollback"
+			rc=1
+		}
+	fi
+	start_storage
+	return "$rc"
 }
 
 apply_mode() {
 	local mode="$1"
 	local remount=0
-	local port current_disable current_speed
+	local port current_disable current_speed speed
+	local sd_mounts unmounted m old_ifs
 
-	case "$mode" in
-		usb2|usb3|auto) ;;
-		*) echo "Invalid mode: $mode" >&2; return 1 ;;
-	esac
+	valid_mode "$mode" || return 1
 
 	port=$(find_port 2>/dev/null)
 	[ -n "$port" ] && current_disable=$(cat "$port" 2>/dev/null)
@@ -115,40 +162,90 @@ apply_mode() {
 			;;
 	esac
 
-	# A mode change may disconnect the disk. Unmount it first when mounted.
-	SD_MNT=$(sd_mount 2>/dev/null)
-	if [ -n "$SD_MNT" ]; then
+	# A mode change may disconnect the disk. Unmount all /mnt/* mounts first.
+	sd_mounts=$(sd_mounts 2>/dev/null)
+	unmounted=
+	if [ -n "$sd_mounts" ]; then
 		stop_storage
-		if ! umount "$SD_MNT"; then
-			echo "$SD_MNT is busy; stop writers and unmount it first" >&2
-			start_storage
-			return 1
-		fi
+		old_ifs=$IFS
+		IFS='
+'
+		for m in $sd_mounts; do
+			if umount "$m"; then
+				unmounted="$unmounted$m
+"
+			else
+				echo "$m is busy; stop writers and unmount it first" >&2
+				if [ -n "$unmounted" ]; then
+					remount_list "$unmounted" || echo "failed to remount storage after abort" >&2
+				fi
+				IFS=$old_ifs
+				start_storage
+				return 1
+			fi
+		done
+		IFS=$old_ifs
 		remount=1
 	fi
 
 	case "$mode" in
 		usb2)
-			set_port 1 || { [ "$remount" = 1 ] && remount_sd; start_storage; return 1; }
+			set_port 1 || {
+				echo "failed to disable USB3 port" >&2
+				restore_storage "$unmounted" "$current_disable"
+				return 1
+			}
 			# The device normally re-enumerates on usb1 by itself.
 			;;
 		usb3|auto)
-			set_port 0 || { [ "$remount" = 1 ] && remount_sd; start_storage; return 1; }
+			set_port 0 || {
+				echo "failed to enable USB3 port" >&2
+				restore_storage "$unmounted" "$current_disable"
+				return 1
+			}
 			# If the device is still on the USB2 bus, rebind xhci so it can
 			# negotiate SuperSpeed again.
 			if [ "$(usb_speed)" = "480" ]; then
-				rebind_xhci
+				if ! rebind_xhci; then
+					echo "failed to rebind xhci; rolling back" >&2
+					restore_storage "$unmounted" "$current_disable"
+					return 1
+				fi
 			fi
 			;;
 	esac
 
 	sleep 2
+	speed=$(usb_speed)
+	if [ "$mode" != usb2 ] && [ "$speed" = "480" ]; then
+		echo "USB3 device is still at 480 Mbps; rolling back" >&2
+		restore_storage "$unmounted" "$current_disable"
+		return 1
+	fi
+
 	if [ "$remount" = 1 ]; then
-		remount_sd
+		if ! remount_list "$unmounted"; then
+			echo "USB mode changed, but storage remount failed; rolling back" >&2
+			restore_storage "$unmounted" "$current_disable"
+			return 1
+		fi
 		start_storage
 	fi
-	log "mode=$mode speed=$(usb_speed)"
-	echo "mode=$mode speed=$(usb_speed)"
+	log "mode=$mode speed=$speed"
+	echo "mode=$mode speed=$speed"
+}
+
+rollback_hardware() {
+	local old_mode="$1" requested_mode="$2"
+	[ "$old_mode" = "$requested_mode" ] && return 0
+	case "$old_mode" in
+		usb2|usb3|auto) ;;
+		*) return 0 ;;
+	esac
+	apply_mode "$old_mode" || {
+		echo "failed to roll back USB mode to $old_mode" >&2
+		return 1
+	}
 }
 
 status_mode() {
@@ -163,14 +260,53 @@ status_mode() {
 case "${1:-status}" in
 	status) status_mode ;;
 	apply)
+		requested_mode="${2:-}"
+		if [ -n "$requested_mode" ]; then
+			valid_mode "$requested_mode" || exit 1
+		else
+			requested_mode=$(current_mode)
+			valid_mode "$requested_mode" || exit 1
+		fi
+
 		mkdir -p /var/run
 		exec 9>/var/run/usb-mode.lock
 		flock -n 9 || { echo "usb-mode busy" >&2; exit 1; }
-		if [ -n "${2:-}" ]; then
-			uci -q set "$CONF.main.mode=$2"
-			uci -q commit "$CONF"
+
+		if [ ! -r /usr/lib/libmaintenance.sh ]; then
+			echo "shared maintenance lock is unavailable" >&2
+			exit 1
 		fi
-		apply_mode "$(current_mode)"
+		. /usr/lib/libmaintenance.sh
+		if ! maintenance_acquire; then
+			echo "another maintenance job is running" >&2
+			exit 1
+		fi
+		trap 'maintenance_release' EXIT
+		trap 'exit 1' HUP INT TERM
+
+		old_mode=$(uci -q get "$CONF.main.mode" 2>/dev/null)
+		[ -n "$old_mode" ] || old_mode=$(current_mode)
+		apply_mode "$requested_mode" || exit 1
+
+		# Persist only a mode that was applied successfully.
+		if [ -n "${2:-}" ]; then
+			if ! uci -q set "$CONF.main.mode=$requested_mode"; then
+				echo "failed to stage USB mode in UCI; rolling back" >&2
+				rollback_hardware "$old_mode" "$requested_mode"
+				exit 1
+			fi
+			if ! uci -q commit "$CONF"; then
+				echo "failed to commit USB mode in UCI" >&2
+				if [ -n "$old_mode" ]; then
+					uci -q set "$CONF.main.mode=$old_mode"
+				else
+					uci -q delete "$CONF.main.mode"
+				fi
+				uci -q commit "$CONF" 2>/dev/null
+				rollback_hardware "$old_mode" "$requested_mode"
+				exit 1
+			fi
+		fi
 		;;
 	*)
 		echo "Usage: $0 {status|apply [usb2|usb3|auto]}" >&2

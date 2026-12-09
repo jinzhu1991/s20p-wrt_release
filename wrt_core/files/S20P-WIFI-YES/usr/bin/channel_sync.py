@@ -9,17 +9,34 @@
 5. 全失效的：保留原样（频道数不减少），写日志报告
 6. 池子里有但播单没有的：写 new_channels.txt，等人工验证后加入
 """
+import collections
+import fcntl
+import functools
+import ipaddress
 import json
 import os
-import re
-import subprocess
-import time
-import collections
-import threading
 import queue
+import re
+import shutil
+import socket
+import stat
+import subprocess
+import tempfile
+import threading
+import time
+from urllib.parse import urlsplit
 
 PLAYLIST = '/opt/share/iptv/iptv.template.m3u' if os.path.exists('/opt/share/iptv/iptv.template.m3u') else '/root/iptv.template.m3u'
 POOL_FILE = '/opt/share/iptv/channel_pool.json' if os.path.exists('/opt/share/iptv/channel_pool.json') else '/etc/channel_pool.json'
+LOCK_FILE = '/var/run/channel_sync.lock'
+
+# Keep downloads and temporary output bounded on router flash/tmpfs.
+MAX_SOURCE_BYTES = 16 * 1024 * 1024
+MAX_POOL_BYTES = 32 * 1024 * 1024
+MAX_PROBE_BYTES = 32 * 1024 * 1024
+FREE_SPACE_MARGIN = 4 * 1024 * 1024
+
+
 def _pick_log_dir():
     for _m in ('/mnt/sd', '/mnt/sda1'):
         if os.path.ismount(_m):
@@ -30,6 +47,8 @@ def _pick_log_dir():
             except OSError:
                 pass
     return '/tmp/logs'
+
+
 _LOG_DIR = _pick_log_dir()
 try:
     os.makedirs(_LOG_DIR, exist_ok=True)
@@ -77,31 +96,106 @@ def parallel_map(fn, items, workers=8):
     return results
 
 
+def has_free_space(directory, required):
+    try:
+        return shutil.disk_usage(directory).free >= required + FREE_SPACE_MARGIN
+    except OSError:
+        return False
+
+
+def _new_temp(directory, prefix, suffix=''):
+    fd, path = tempfile.mkstemp(prefix=prefix, suffix=suffix, dir=directory)
+    try:
+        os.fchmod(fd, 0o644)
+    except OSError:
+        pass
+    return fd, path
+
+
 def log(msg):
     ts = time.strftime('%Y-%m-%d %H:%M:%S')
-    line = f'{ts} {msg}\n'
-    with open(LOG, 'a', encoding='utf-8') as f:
-        f.write(line)
-    # 日志限 64KB
     try:
+        with open(LOG, 'a', encoding='utf-8') as f:
+            f.write(f'{ts} {msg}\n')
+        # 日志限 64KB；只读取尾部，避免把整个日志载入内存。
         if os.path.getsize(LOG) > 65536:
-            d = open(LOG, 'rb').read()[-32768:]
-            open(LOG, 'wb').write(d[d.find(b'\n') + 1:])
-    except Exception:
+            with open(LOG, 'rb') as f:
+                f.seek(-32768, os.SEEK_END)
+                data = f.read()
+            fd, tmp = _new_temp(_LOG_DIR, '.channel_sync.log.')
+            try:
+                with os.fdopen(fd, 'wb') as f:
+                    f.write(data[data.find(b'\n') + 1:])
+                os.replace(tmp, LOG)
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+    except OSError:
+        # Logging must not make the synchronization itself fail.
         pass
 
 
+def _public_ip(value):
+    try:
+        ip = ipaddress.ip_address(value.split('%', 1)[0])
+    except ValueError:
+        return False
+    return (ip.is_global and not ip.is_loopback and not ip.is_private
+            and not ip.is_link_local and not ip.is_multicast
+            and not ip.is_reserved and not ip.is_unspecified)
+
+
+@functools.lru_cache(maxsize=512)
+def _public_host(host, port):
+    host = host.lower().rstrip('.')
+    if host == 'localhost' or host.endswith('.localhost'):
+        return False
+    try:
+        answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    if not answers:
+        return False
+    # Reject mixed public/private answers so a hostname cannot select an
+    # internal address on a later resolver query.
+    return all(_public_ip(answer[4][0]) for answer in answers)
+
+
+def public_url(url):
+    """Only allow HTTP(S) URLs whose every resolved address is public."""
+    if not isinstance(url, str) or not url or any(ord(c) <= 32 for c in url):
+        return False
+    if '\\' in url:
+        return False
+    try:
+        parts = urlsplit(url)
+        if parts.scheme not in ('http', 'https') or not parts.hostname:
+            return False
+        if parts.username is not None or parts.password is not None:
+            return False
+        port = parts.port or (443 if parts.scheme == 'https' else 80)
+    except ValueError:
+        return False
+    return _public_host(parts.hostname, port)
+
+
 def curl_code(url, timeout=5):
-    """返回 (http_code, size)"""
+    """返回 (http_code, size)；重定向关闭，私网地址直接拒绝。"""
+    if not public_url(url):
+        return '000', 0
     try:
         r = subprocess.run(
-            ['curl', '-sL', '--noproxy', '*', '-o', '/dev/null', '-m', str(timeout),
-             '-w', '%{http_code}/%{size_download}', url],
+            ['curl', '-q', '-sS', '--fail', '--noproxy', '*', '--proto', '=http,https',
+             '--max-filesize', str(MAX_PROBE_BYTES), '-m', str(timeout),
+             '-o', '/dev/null', '-w', '%{http_code}/%{size_download}', url],
             capture_output=True, timeout=timeout + 3)
+        if r.returncode != 0:
+            return '000', 0
         s = r.stdout.decode('utf-8', 'replace').strip()
         if '/' in s:
             c, z = s.split('/', 1)
-            return c, int(z or 0)
+            if c.isdigit() and z.isdigit():
+                return c, int(z)
     except Exception:
         pass
     return '000', 0
@@ -109,121 +203,272 @@ def curl_code(url, timeout=5):
 
 def ok(url, timeout=5):
     c, z = curl_code(url, timeout)
-    return c == '200' and z > 40
+    return c == '200' and 40 < z <= MAX_PROBE_BYTES
 
 
 def parse_m3u(path):
-    """返回 [(name, url, group)]"""
-    if not os.path.exists(path):
+    """流式返回 [(name, url, group)]，忽略 EXTINF 之间的标签行。"""
+    if not os.path.isfile(path):
         return []
-    lines = [l.strip() for l in open(path, encoding='utf-8', errors='replace')
-             .read().replace('\r', '\n').split('\n') if l.strip()]
     out = []
-    for i, l in enumerate(lines):
-        if not l.startswith('#EXTINF'):
-            continue
-        name = l.rsplit(',', 1)[-1].strip()
-        g = re.search(r'group-title="([^"]*)"', l)
-        url = ''
-        j = i + 1
-        while j < len(lines):
-            candidate = lines[j].strip()
-            if candidate.startswith('#EXTINF'):
-                break
-            if candidate and not candidate.startswith('#'):
-                url = candidate
-                break
-            j += 1
-        if name and url.startswith('http'):
-            out.append((name, url, g.group(1) if g else ''))
+    name = None
+    group = ''
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for raw in f:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith('#EXTINF'):
+                name = line.rsplit(',', 1)[-1].strip()
+                match = re.search(r'group-title="([^"]*)"', line)
+                group = match.group(1) if match else ''
+                continue
+            if name is not None and not line.startswith('#'):
+                if line.startswith(('http://', 'https://')):
+                    out.append((name, line, group))
+                name = None
     return out
 
 
 def load_playlist():
-    """返回 (header, [(name, url, entry_block)])，保留每条频道的完整标签块。"""
-    lines = open(PLAYLIST, encoding='utf-8').read().split('\n')
-    header = lines[0] if lines and lines[0].startswith('#EXTM3U') else '#EXTM3U'
+    """流式读取 (header, [(name, url, entry_block)])，保留完整标签块。"""
+    header = '#EXTM3U'
     items = []
-    for i, l in enumerate(lines):
-        if not l.startswith('#EXTINF'):
-            continue
-        block = [l]
-        url = ''
-        j = i + 1
-        while j < len(lines):
-            line = lines[j]
+    block = None
+    name = ''
+    with open(PLAYLIST, encoding='utf-8', errors='replace') as f:
+        first = f.readline()
+        if first.startswith('#EXTM3U'):
+            header = first.rstrip('\r\n')
+        else:
+            f.seek(0)
+        for raw in f:
+            line = raw.rstrip('\r\n')
             if line.startswith('#EXTINF'):
-                break
+                block = [line]
+                name = line.rsplit(',', 1)[-1].strip()
+                continue
+            if block is None:
+                continue
             block.append(line)
             if line.strip() and not line.lstrip().startswith('#'):
-                url = line.strip()
-                j += 1
-                break
-            j += 1
-        items.append((l.rsplit(',', 1)[-1].strip(), url, '\n'.join(block)))
+                items.append((name, line.strip(), '\n'.join(block)))
+                block = None
     return header, items
 
 
 def save_playlist(header, items):
-    out = [header]
-    for name, url, block in items:
+    directory = os.path.dirname(PLAYLIST) or '.'
+    os.makedirs(directory, exist_ok=True)
+    required = len(header.encode('utf-8')) + 1
+    for _name, url, block in items:
         lines = block.split('\n')
-        # entry_block 最后一行是 URL；保留 EXTINF、EXTVLCOPT、KODIPROP 等标签。
         lines[-1] = url
-        out.extend(lines)
-    tmp = PLAYLIST + '.sync.new'
-    with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
-        f.write('\n'.join(out) + '\n')
-    os.replace(tmp, PLAYLIST)
+        required += len(('\n'.join(lines) + '\n').encode('utf-8'))
+    try:
+        required += os.path.getsize(PLAYLIST)
+    except OSError:
+        pass
+    if not has_free_space(directory, required):
+        raise OSError('insufficient free space for playlist')
+    try:
+        mode = stat.S_IMODE(os.stat(PLAYLIST).st_mode)
+    except OSError:
+        mode = 0o644
+    fd, tmp = _new_temp(directory, '.iptv.template.', '.sync')
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(header + '\n')
+            for _name, url, block in items:
+                lines = block.split('\n')
+                # entry_block 最后一行是 URL；保留 EXTINF、EXTVLCOPT、KODIPROP 等标签。
+                lines[-1] = url
+                f.write('\n'.join(lines) + '\n')
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, PLAYLIST)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
-def main():
+def fetch_source(tag, url):
+    """Download one bounded source to a unique file and return parsed entries."""
+    if not public_url(url):
+        log(f'源 {tag} 被拒绝：非公网地址或重定向策略不允许')
+        return None
+    directory = tempfile.gettempdir()
+    if not has_free_space(directory, MAX_SOURCE_BYTES):
+        log(f'源 {tag} 拉取失败: 临时目录空闲空间不足')
+        return None
+    fd, path = _new_temp(directory, '.channel_sync.', '.m3u')
+    os.close(fd)
+    try:
+        r = subprocess.run(
+            ['curl', '-q', '-sS', '--fail', '--noproxy', '*', '--proto', '=http,https',
+             '--max-filesize', str(MAX_SOURCE_BYTES), '-m', '60',
+             '-o', path, '-w', '%{http_code}', url],
+            capture_output=True, timeout=70)
+        code = r.stdout.decode('utf-8', 'replace').strip()
+        size = os.path.getsize(path)
+        if r.returncode != 0 or code != '200':
+            raise ValueError(f'curl rc={r.returncode} http={code or "000"}')
+        if size <= 0 or size > MAX_SOURCE_BYTES:
+            raise ValueError(f'invalid size {size}')
+        with open(path, 'rb') as f:
+            first = f.readline(256).lstrip()
+        if first.startswith(b'\xef\xbb\xbf'):
+            first = first[3:]
+        if not first.startswith(b'#EXTM3U'):
+            raise ValueError('missing EXTM3U header')
+        entries = parse_m3u(path)
+        if not entries:
+            raise ValueError('no usable channels')
+        log(f'源 {tag}: {len(entries)} 条 ({size}B)')
+        return entries
+    except Exception as ex:
+        log(f'源 {tag} 拉取失败: {ex}')
+        return None
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _json_size_estimate(value):
+    if isinstance(value, str):
+        return len(value.encode('utf-8')) + 2
+    if isinstance(value, dict):
+        return 2 + sum(_json_size_estimate(k) + 1 + _json_size_estimate(v)
+                       for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return 2 + sum(_json_size_estimate(v) + 1 for v in value)
+    if value is None:
+        return 4
+    if isinstance(value, bool):
+        return 4 if value else 5
+    return len(str(value))
+
+
+def write_json_atomic(path, data, reserve=0):
+    directory = os.path.dirname(path) or '.'
+    os.makedirs(directory, exist_ok=True)
+    required = max(reserve, _json_size_estimate(data) * 2 + 4096)
+    try:
+        required += os.path.getsize(path)
+    except OSError:
+        pass
+    if not has_free_space(directory, required):
+        raise OSError('insufficient free space for JSON output')
+    fd, tmp = _new_temp(directory, '.' + os.path.basename(path) + '.', '.tmp')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def write_new_channels(news):
+    directory = os.path.dirname(NEW_FILE) or '.'
+    os.makedirs(directory, exist_ok=True)
+    required = 256 + sum(len(g.encode('utf-8')) + len(n.encode('utf-8'))
+                         + len(u.encode('utf-8')) + 4 for g, n, u in news)
+    try:
+        required += os.path.getsize(NEW_FILE)
+    except OSError:
+        pass
+    if not has_free_space(directory, required):
+        raise OSError('insufficient free space for new-channel report')
+    fd, tmp = _new_temp(directory, '.new_channels.', '.tmp')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write('# 每日新频道候选（需人工截图验证台名后再加入）\n')
+            f.write(f'# 生成时间 {time.strftime("%Y-%m-%d %H:%M")}  共 {len(news)} 个\n')
+            for g, n, u in news:
+                f.write(f'{g}|{n}|{u}\n')
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, NEW_FILE)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def acquire_lock():
+    try:
+        fd = os.open(LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o644)
+    except OSError as ex:
+        log(f'无法打开同步锁: {ex}')
+        return None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+    except OSError:
+        os.close(fd)
+        return None
+
+
+def sync():
     t0 = time.time()
     log('=== 开始每日频道同步 ===')
 
-    # 1. 拉源
+    # 1. 拉源；任何一个失败/不完整的源都不会进入池子。
     pool = collections.defaultdict(list)
     pool_group = {}
     for tag, url in SRC_URLS:
-        p = f'/tmp/chk_{tag}.m3u'
-        try:
-            r = subprocess.run(['curl', '-sL', '--noproxy', '*', '-m', '60',
-                                '-o', p, url], capture_output=True, timeout=70)
-            ch = parse_m3u(p)
-            log(f'源 {tag}: {len(ch)} 条')
-            for name, u, g in ch:
-                if any(b in u for b in BAD):
-                    continue
-                if u not in pool[name]:
-                    pool[name].append(u)
-                pool_group.setdefault(name, g)
-        except Exception as ex:
-            log(f'源 {tag} 拉取失败: {ex}')
+        entries = fetch_source(tag, url)
+        if not entries:
+            continue
+        for name, u, g in entries:
+            if any(b in u for b in BAD):
+                continue
+            if u not in pool[name]:
+                pool[name].append(u)
+            pool_group.setdefault(name, g)
 
     if not pool:
         log('所有源拉取失败，本次不做任何改动')
-        return
+        return 1
+
     if os.path.exists(POOL_FILE):
         try:
-            old = json.load(open(POOL_FILE, encoding='utf-8'))
+            if os.path.getsize(POOL_FILE) > MAX_POOL_BYTES:
+                raise ValueError('pool file too large')
+            with open(POOL_FILE, encoding='utf-8') as f:
+                old = json.load(f)
+            if not isinstance(old, dict):
+                raise ValueError('invalid pool file')
             for n, urls in old.items():
+                if not isinstance(n, str) or not isinstance(urls, list):
+                    continue
                 for u in urls:
-                    if u not in pool[n]:
+                    if isinstance(u, str) and u not in pool[n]:
                         pool[n].append(u)
-        except Exception:
-            pass
-    os.makedirs(os.path.dirname(POOL_FILE), exist_ok=True)
-    tmp = POOL_FILE + '.new'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(dict(pool), f, ensure_ascii=False)
-    os.replace(tmp, POOL_FILE)
+        except Exception as ex:
+            log(f'旧池子忽略: {ex}')
+
+    try:
+        write_json_atomic(POOL_FILE, dict(pool))
+    except OSError as ex:
+        log(f'池子写入失败: {ex}')
+        return 1
     log(f'池子: {len(pool)} 频道 / {sum(len(v) for v in pool.values())} 线路')
 
     # 2. 读播单，找出公网频道
     if not os.path.exists(PLAYLIST):
         log('播单不存在，跳过同步')
-        return
-    header, items = load_playlist()
+        return 1
+    try:
+        header, items = load_playlist()
+    except OSError as ex:
+        log(f'播单读取失败: {ex}')
+        return 1
     net_items = [(idx, n, u, l) for idx, (n, u, l) in enumerate(items)
                  if not any(x in u for x in LOCAL)]
     log(f'播单 {len(items)} 频道，其中公网 {len(net_items)}')
@@ -271,16 +516,20 @@ def main():
         return None
 
     news = [x for x in parallel_map(probe_new, cand_new, 8) if x]
-    with open(NEW_FILE, 'w', encoding='utf-8') as f:
-        f.write('# 每日新频道候选（需人工截图验证台名后再加入）\n')
-        f.write(f'# 生成时间 {time.strftime("%Y-%m-%d %H:%M")}  共 {len(news)} 个\n')
-        for g, n, u in news:
-            f.write(f'{g}|{n}|{u}\n')
+    try:
+        write_new_channels(news)
+    except OSError as ex:
+        log(f'新频道报告写入失败: {ex}')
+        return 1
     log(f'新频道候选 {len(news)} 个 -> {NEW_FILE}')
 
     # 6. 写回播单
     if fixed:
-        save_playlist(header, items)
+        try:
+            save_playlist(header, items)
+        except OSError as ex:
+            log(f'播单写入失败: {ex}')
+            return 1
         log('播单已更新（只替换失效线路，频道数不变）')
     else:
         log('播单无需改动')
@@ -288,12 +537,28 @@ def main():
     status = {'total': len(items), 'net': len(net_items),
               'dead': len(dead), 'fixed': len(fixed), 'unfixed': len(unfixed),
               'new': len(news), 'time': time.strftime('%Y-%m-%d %H:%M')}
-    tmp = STATUS_FILE + '.new'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(status, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, STATUS_FILE)
+    try:
+        write_json_atomic(STATUS_FILE, status)
+    except OSError as ex:
+        log(f'状态写入失败: {ex}')
+        return 1
     log(f'=== 完成，耗时 {int(time.time() - t0)}s ===')
+    return 0
+
+
+def main():
+    lock_fd = acquire_lock()
+    if lock_fd is None:
+        log('另一个频道同步正在运行，本次退出')
+        return 1
+    try:
+        return sync()
+    finally:
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        finally:
+            os.close(lock_fd)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())
