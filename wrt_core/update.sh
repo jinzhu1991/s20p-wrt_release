@@ -102,6 +102,7 @@ stage_custom_feed_prepare() {
 stage_pre_install_source_fixes() {
     # 这里仅修改源码树与 feeds/*，不能依赖 package/feeds/*。
     update_homeproxy
+    check_default_settings
     fix_default_set
     update_golang
     change_dnsmasq2full
@@ -145,7 +146,6 @@ stage_pre_install_source_fixes() {
     set_nginx_default_config
     update_uwsgi_limit_as
     update_nginx_ubus_module
-    check_default_settings
     verify_native_apk_repository_support
     fix_easytier_mk
     remove_attendedsysupgrade

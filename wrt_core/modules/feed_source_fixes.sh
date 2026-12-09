@@ -74,160 +74,50 @@ update_homeproxy() {
             echo "错误：从 $repo_url 克隆 homeproxy 仓库失败" >&2
             exit 1
         fi
+        if ! pin_repo_to_commit "$target_dir" "immortalwrt/homeproxy"; then
+            echo "错误：无法固定 homeproxy 源码提交" >&2
+            exit 1
+        fi
     fi
 }
 
 
-fetch_lucky_release_index() {
-    local directory_url="$1"
-    local output_file="$2"
-    local index_url="${directory_url%/}/.lucky-browse.json"
-    local cache_key
-    cache_key="$(date +%s%N)-${RANDOM}"
-
-    # Lucky serves directory JSON at a separate endpoint; Accept alone returns HTML.
-    if ! curl_retry -fsSL \
-        -H "Accept: application/json" \
-        -H "Cache-Control: no-cache" \
-        -o "$output_file" \
-        "${index_url}?sort=namedirfirst&order=asc&_=${cache_key}"; then
-        return 1
-    fi
-
-    python3 - "$output_file" <<'PY'
-import json
-import sys
-
-try:
-    with open(sys.argv[1], encoding="utf-8") as stream:
-        payload = json.load(stream)
-except (OSError, UnicodeError, json.JSONDecodeError) as error:
-    print(f"Lucky 目录服务未返回有效 JSON: {error}", file=sys.stderr)
-    raise SystemExit(1)
-
-if not isinstance(payload, list):
-    print("Lucky 目录服务返回了非数组 JSON。", file=sys.stderr)
-    raise SystemExit(1)
-PY
-}
-
-
-resolve_latest_lucky_release() {
-    local release_base_url="https://release.66666.host"
-    local root_index
-    local version_index
-    local lucky_index
-    root_index=$(mktemp)
-    version_index=$(mktemp)
-    lucky_index=$(mktemp)
-
-    if ! fetch_lucky_release_index "$release_base_url/" "$root_index"; then
-        echo "错误：无法获取 Lucky 发布目录。" >&2
-        rm -f "$root_index" "$version_index" "$lucky_index"
-        return 1
-    fi
-
-    local release_dir
-    release_dir=$(python3 - "$root_index" <<'PY'
-import json
-import re
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as stream:
-    entries = json.load(stream)
-
-candidates = [
-    entry for entry in entries
-    if entry.get("is_dir") and re.fullmatch(r"v[0-9]+(?:\.[0-9]+)+(?:[A-Za-z][0-9A-Za-z._-]*)?", entry.get("name", ""))
-]
-if not candidates:
-    raise SystemExit(1)
-
-def version_key(entry):
-    match = re.fullmatch(r"v([0-9]+(?:\.[0-9]+)+)(.*)", entry["name"])
-    numbers, suffix = match.groups()
-    suffix_key = tuple(
-        (1, int(part)) if part.isdigit() else (0, part.lower())
-        for part in re.findall(r"[0-9]+|[^0-9]+", suffix)
-    )
-    return tuple(map(int, numbers.split("."))), not suffix, suffix_key
-
-# Directory mtimes can change when old releases are repackaged.
-latest = max(candidates, key=version_key)
-print(latest["name"])
-PY
-    ) || {
-        echo "错误：Lucky 发布目录中没有可用版本。" >&2
-        rm -f "$root_index" "$version_index" "$lucky_index"
-        return 1
-    }
-
-    if ! fetch_lucky_release_index "$release_base_url/$release_dir/" "$version_index"; then
-        echo "错误：无法获取 Lucky 版本目录 $release_dir。" >&2
-        rm -f "$root_index" "$version_index" "$lucky_index"
-        return 1
-    fi
-
-    local lucky_release_dir
-    lucky_release_dir=$(python3 - "$version_index" <<'PY'
-import json
-import re
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as stream:
-    entries = json.load(stream)
-
-candidates = [
-    entry for entry in entries
-    if entry.get("is_dir") and re.fullmatch(r"[0-9]+(?:\.[0-9]+)+_wanji_docker", entry.get("name", ""))
-]
-if not candidates:
-    raise SystemExit(1)
-
-latest = max(
-    candidates,
-    key=lambda entry: tuple(map(int, entry["name"].removesuffix("_wanji_docker").split("."))),
+# Lucky release directories are immutable inputs, not a "latest" feed.
+# Keep these values in sync with the official checksums.txt when upgrading.
+LUCKY_VERSION="3.10.0"
+LUCKY_RELEASE_DIR="v3.10.0beta"
+LUCKY_RELEASE_NAME="3.10.0_wanji_docker"
+LUCKY_DOWNLOAD_BASE_URL="https://release.66666.host/$LUCKY_RELEASE_DIR/$LUCKY_RELEASE_NAME"
+declare -A LUCKY_SHA256=(
+    [arm64]="2b44be62fcb484c03976dc4eb62b9feabeedd01d631210b9d2ee1807262c5a63"
+    [armv7]="e79001cc3b9e233b6ef67ee490df2d9abee1cae674f5ba9584c97b2f326dd041"
+    [i386]="08545c7c8291370963b4fe2b8b0c6816f12af9d3a1898c9aab61bc958864bd9f"
+    [x86_64]="00152b414af6b08ac0088e9354175bad31a848c0bc34244dd1e567a8e2ed47ca"
 )
-print(latest["name"])
-PY
-    ) || {
-        echo "错误：$release_dir 中没有 wanji_docker 发布目录。" >&2
-        rm -f "$root_index" "$version_index" "$lucky_index"
-        return 1
-    }
 
-    local lucky_version="${lucky_release_dir%_wanji_docker}"
-    if ! fetch_lucky_release_index "$release_base_url/$release_dir/$lucky_release_dir/" "$lucky_index"; then
-        echo "错误：无法获取 Lucky 文件目录 $release_dir/$lucky_release_dir。" >&2
-        rm -f "$root_index" "$version_index" "$lucky_index"
-        return 1
-    fi
 
-    if ! python3 - "$lucky_index" "$lucky_version" <<'PY'
-import json
-import sys
+fetch_verified_raw_file() {
+    local url="$1"
+    local expected_sha256="$2"
+    local output_file="$3"
+    local tmp_file actual_sha256
 
-with open(sys.argv[1], encoding="utf-8") as stream:
-    entries = json.load(stream)
-
-version = sys.argv[2]
-names = {entry.get("name") for entry in entries if not entry.get("is_dir")}
-required = {
-    f"lucky_{version}_Linux_arm64_wanji_docker.tar.gz",
-    f"lucky_{version}_Linux_x86_64_wanji_docker.tar.gz",
-}
-missing = required - names
-if missing:
-    print("缺少 Lucky 架构包: " + ", ".join(sorted(missing)), file=sys.stderr)
-    raise SystemExit(1)
-PY
-    then
-        rm -f "$root_index" "$version_index" "$lucky_index"
+    tmp_file=$(mktemp) || return 1
+    if ! curl_retry -fsSL -o "$tmp_file" "$url"; then
+        echo "错误：从 $url 下载文件失败" >&2
+        rm -f "$tmp_file"
         return 1
     fi
 
-    rm -f "$root_index" "$version_index" "$lucky_index"
-    printf '%s\t%s\t%s\n' "$release_dir" "$lucky_release_dir" "$lucky_version"
+    actual_sha256=$(sha256sum "$tmp_file" | awk '{print $1}')
+    if [ "$actual_sha256" != "$expected_sha256" ]; then
+        echo "错误：$url 的 SHA256 不匹配（预期 $expected_sha256，实际 $actual_sha256）" >&2
+        rm -f "$tmp_file"
+        return 1
+    fi
+
+    chmod 0644 "$tmp_file"
+    mv "$tmp_file" "$output_file"
 }
 
 
@@ -248,7 +138,12 @@ update_lucky() {
         if ! git_retry clone --depth 1 --filter=blob:none --no-checkout "$lucky_repo_url" "$tmp_dir"; then
             echo "错误：从 $lucky_repo_url 克隆仓库失败" >&2
             rm -rf "$tmp_dir"
-            return 0
+            return 1
+        fi
+        if ! pin_repo_to_commit "$tmp_dir" "gdy666/luci-app-lucky"; then
+            echo "错误：无法固定 luci-app-lucky 源码提交" >&2
+            rm -rf "$tmp_dir"
+            return 1
         fi
 
         pushd "$tmp_dir" >/dev/null
@@ -257,9 +152,13 @@ update_lucky() {
             echo "错误：稀疏检出 luci-app-lucky 或 lucky 失败" >&2
             popd >/dev/null
             rm -rf "$tmp_dir"
-            return 0
+            return 1
         }
-        git_retry checkout --quiet
+        git_retry checkout --quiet || {
+            popd >/dev/null
+            rm -rf "$tmp_dir"
+            return 1
+        }
 
         \cp -rf "$tmp_dir/luci-app-lucky/." "$luci_app_lucky_dir/"
         \cp -rf "$tmp_dir/lucky/." "$lucky_dir/"
@@ -281,27 +180,47 @@ update_lucky() {
         return 0
     fi
 
-    local release_info
-    if ! release_info=$(resolve_latest_lucky_release); then
-        echo "Warning: Lucky 最新版本解析失败，保留上游下载配置。" >&2
-        return 0
-    fi
+    local hash_args=()
+    local arch
+    for arch in arm64 armv7 i386 x86_64; do
+        hash_args+=("$arch=${LUCKY_SHA256[$arch]}")
+    done
 
-    local release_dir
-    local lucky_release_dir
-    local lucky_version
-    IFS=$'\t' read -r release_dir lucky_release_dir lucky_version <<<"$release_info"
-    local download_base_url="https://release.66666.host/$release_dir/$lucky_release_dir"
-
-    echo "正在更新 lucky Makefile: $release_dir/$lucky_release_dir..."
-    if ! python3 - "$makefile_path" "$lucky_version" "$download_base_url" <<'PY'
+    echo "正在更新 lucky Makefile: $LUCKY_RELEASE_DIR/$LUCKY_RELEASE_NAME..."
+    if ! python3 - "$makefile_path" "$LUCKY_VERSION" "$LUCKY_DOWNLOAD_BASE_URL" "${hash_args[@]}" <<'PY'
 import pathlib
 import sys
 
 makefile = pathlib.Path(sys.argv[1])
 version = sys.argv[2]
 download_base_url = sys.argv[3].rstrip("/")
+hashes = dict(item.split("=", 1) for item in sys.argv[4:])
+if set(hashes) != {"arm64", "armv7", "i386", "x86_64"}:
+    raise SystemExit("Lucky SHA256 架构集合不完整")
+if any(len(value) != 64 or any(char not in "0123456789abcdef" for char in value) for value in hashes.values()):
+    raise SystemExit("Lucky SHA256 格式无效")
+
 lines = makefile.read_text(encoding="utf-8").splitlines(keepends=True)
+begin_marker = "# BEGIN S20P Lucky SHA256\n"
+end_marker = "# END S20P Lucky SHA256\n"
+cleaned = []
+in_managed_block = False
+for line in lines:
+    if line == begin_marker:
+        if in_managed_block:
+            raise SystemExit("Lucky SHA256 管理块重复")
+        in_managed_block = True
+        continue
+    if line == end_marker:
+        if not in_managed_block:
+            raise SystemExit("Lucky SHA256 管理块结束标记孤立")
+        in_managed_block = False
+        continue
+    if not in_managed_block:
+        cleaned.append(line)
+if in_managed_block:
+    raise SystemExit("Lucky SHA256 管理块未闭合")
+lines = cleaned
 
 assignments = {
     "PKG_VERSION": version,
@@ -317,14 +236,43 @@ for name, value in assignments.items():
         raise SystemExit(f"Lucky Makefile 中未找到唯一的 {name}")
     lines[indexes[0]] = f"{name}:={value}\n"
 
+hash_indexes = [
+    index for index, line in enumerate(lines)
+    if line.startswith("PKG_HASH:=")
+]
+if len(hash_indexes) > 1:
+    raise SystemExit("Lucky Makefile 中包含多个 PKG_HASH 定义")
+if hash_indexes:
+    insert_at = hash_indexes[0]
+    del lines[insert_at]
+else:
+    source_url_indexes = [
+        index for index, line in enumerate(lines)
+        if line.startswith("PKG_SOURCE_URL:=")
+    ]
+    if len(source_url_indexes) != 1:
+        raise SystemExit("Lucky Makefile 中未找到唯一的 PKG_SOURCE_URL")
+    insert_at = source_url_indexes[0] + 1
+
+block = [begin_marker]
+block.extend(f"LUCKY_SHA256_{arch}:={hashes[arch]}\n" for arch in ("arm64", "armv7", "i386", "x86_64"))
+block.extend([
+    "ifeq ($(filter $(LUCKY_ARCH),arm64 armv7 i386 x86_64),)\n",
+    "$(warning Unsupported Lucky architecture '$(LUCKY_ARCH)' for pinned wanji_docker release)\n",
+    "endif\n",
+    "PKG_HASH:=$(or $(LUCKY_SHA256_$(LUCKY_ARCH)),invalid)\n",
+    end_marker,
+])
+lines[insert_at:insert_at] = block
+
 makefile.write_text("".join(lines), encoding="utf-8")
 PY
     then
-        echo "Warning: lucky Makefile 更新失败，保留上游下载逻辑。" >&2
-        return 0
+        echo "错误：lucky Makefile 更新失败，停止构建以避免未固定下载。" >&2
+        return 1
     fi
 
-    echo "lucky Makefile 已切换到 wanji_docker 版 Lucky $lucky_version：$download_base_url"
+    echo "lucky Makefile 已固定到 wanji_docker 版 Lucky $LUCKY_VERSION：$LUCKY_DOWNLOAD_BASE_URL"
 }
 
 
@@ -366,12 +314,13 @@ fix_mkpkg_format_invalid() {
 
 update_tcping() {
     local tcping_path="$(get_custom_feed_worktree_dir)/tcping/Makefile"
-    local url="https://raw.githubusercontent.com/Openwrt-Passwall/openwrt-passwall-packages/refs/heads/main/tcping/Makefile"
+    local url="https://raw.githubusercontent.com/Openwrt-Passwall/openwrt-passwall-packages/009e8168cbbe1262f6cb65a385a28c9b1d82ae66/tcping/Makefile"
+    local sha256="75be118f0f9867a323a69037095dc7f323e601b88877fc16307499322e5477ad"
 
     if [ -d "$(dirname "$tcping_path")" ]; then
         echo "正在更新 tcping Makefile..."
-        if ! curl_retry -fsSL -o "$tcping_path" "$url"; then
-            echo "错误：从 $url 下载 tcping Makefile 失败" >&2
+        if ! fetch_verified_raw_file "$url" "$sha256" "$tcping_path"; then
+            echo "错误：无法获取已固定的 tcping Makefile" >&2
             exit 1
         fi
     fi
@@ -404,11 +353,12 @@ update_mosdns_deconfig() {
 fix_quickstart() {
     local file_path="$(get_custom_feed_worktree_dir)/luci-app-quickstart/luasrc/controller/istore_backend.lua"
     local makefile_path="$(get_custom_feed_worktree_dir)/quickstart/Makefile"
-    local url="https://gist.githubusercontent.com/puteulanus/1c180fae6bccd25e57eb6d30b7aa28aa/raw/istore_backend.lua"
+    local url="https://gist.githubusercontent.com/puteulanus/1c180fae6bccd25e57eb6d30b7aa28aa/raw/5582185bf6654f1ee858729e0c4746cdc926cf1d/istore_backend.lua"
+    local sha256="5eb5e0524a42b62895ee8163d50bf1d78999db7c1321646fdcca3c99c26249e2"
     if [ -f "$file_path" ]; then
         echo "正在修复 quickstart..."
-        if ! curl_retry -fsSL -o "$file_path" "$url"; then
-            echo "错误：从 $url 下载 istore_backend.lua 失败" >&2
+        if ! fetch_verified_raw_file "$url" "$sha256" "$file_path"; then
+            echo "错误：无法获取已固定的 istore_backend.lua" >&2
             exit 1
         fi
     fi

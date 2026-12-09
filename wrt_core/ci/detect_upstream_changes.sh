@@ -83,6 +83,7 @@ for model in "${MODELS[@]}"; do
         "$config_file"
         wrt_core/deconfig/compile_base.config
         build.sh
+        .dockerignore
         wrt_core/update.sh
         wrt_core/pre_clone_action.sh
         wrt_core/feeds.lock
@@ -95,6 +96,7 @@ for model in "${MODELS[@]}"; do
         "$config_file"
         wrt_core/deconfig/compile_base.config
         build.sh
+        .dockerignore
         wrt_core/update.sh
         wrt_core/pre_clone_action.sh
         wrt_core/ci/detect_upstream_changes.sh

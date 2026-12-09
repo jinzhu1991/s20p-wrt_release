@@ -1,6 +1,7 @@
-# Pinned custom-feed commits (label|commit|repo|branch).
+# Pinned custom-feed and auxiliary source commits (label|commit|repo|branch).
 # custom_feed.sh checks this file after each clone and checks out the commit
 # before sparse-checkout, so a build does not silently follow branch HEAD.
+# Auxiliary labels are consumed by feed_source_fixes.sh/package_source_updates.sh.
 VIKINGYFY/packages (selected)|ddc1e05b2b243ecb27a46b5cb3a6384d97749ae6|VIKINGYFY/packages|main
 kenzok8/small-package|543c55d681d301bb083191ba0391e406b6d5893a|kenzok8/small-package|main
 linkease/istore|a97ace34f2da358a015b094d326bba2697697f2e|linkease/istore|main
@@ -11,3 +12,25 @@ nikkinikki-org/OpenWrt-nikki|aaf46bf02a9ab2b5a8ab3fcaa5f84c99e56585bf|nikkinikki
 dqsq2e2/luci-app-zTC1Control|5634a39e1d2f09623d5ba6cdadafb83d614a2e7b|dqsq2e2/luci-app-zTC1Control|main
 kenzok8/openwrt-daede|d41cccd1e0978ae73e6b1b2a398097185de33227|kenzok8/openwrt-daede|main
 kenzok8/wall|3141e84716e6456407ece145fb22e723d3719a7a|kenzok8/wall|main
+gdy666/luci-app-lucky|b07f65c28bb5fa3da1fea4b8af5ce24a1488e79a|gdy666/luci-app-lucky|main
+immortalwrt/homeproxy|fadaa676104f59ff6ace480a780a258d846d0aec|immortalwrt/homeproxy|master
+ZqinKing/openwrt-smartdns|918f628b10ffb80b276e26a8f86f1a3cc3a23c7c|ZqinKing/openwrt-smartdns|master
+pymumu/luci-app-smartdns|8f0c70281189fbdc1cd102bc134c1f6cac3a4640|pymumu/luci-app-smartdns|master
+lisaac/luci-app-dockerman|6fd9937954e0b080bf07967182d714ea21fe7eb1|lisaac/luci-app-dockerman|master
+lisaac/luci-lib-docker|98a663449208b65e68702ad0f3ad61c536bfa40c|lisaac/luci-lib-docker|master
+sbwml/packages_lang_golang|f6dc3b9748b0ed1ed38933f913e1516e187868d2|sbwml/packages_lang_golang|27.x
+immortalwrt/immortalwrt|aea2f22457dddef7af401bf81397af40d66d53fa|immortalwrt/immortalwrt|master
+NONGFAH/luci-app-athena-led|f8eeb3119008ac0e429fc642c125512f9253ec1b|NONGFAH/luci-app-athena-led|main
+sirpdboy/luci-app-timecontrol|52b82003a9392fb2692662bb702d5610ce9ec505|sirpdboy/luci-app-timecontrol|main
+dl12345/mwan3|cdd4fc56f4de9ccf56d40d6dc04a5b6a4e5a0ae6|dl12345/mwan3|openwrt-25.12
+dl12345/luci-app-mwan3|1e8513a69cff32da3dd82c342151cdb4a991c2b7|dl12345/luci-app-mwan3|openwrt-25.12
+sbwml/luci-app-quickfile|ef2ca5d16ad1156539930d8763c3069f6ac4eb12|sbwml/luci-app-quickfile|main
+sbwml/luci-theme-argon|4b8b7849551c558ec905c40b0ebb864641c9fa32|sbwml/luci-theme-argon|openwrt-25.12
+eamonxg/luci-theme-aurora|1e0488f3e521e965a18e6ee7735085f01dd07019|eamonxg/luci-theme-aurora|master
+eamonxg/luci-app-aurora-config|a5299ce0144859f47683ec3bc40805bf616f534f|eamonxg/luci-app-aurora-config|master
+adminchenyu/eMMC-Health|f17cbea85ebcb9071b659ac7bafd2c56a9de7b3c|adminchenyu/eMMC-Health|main
+
+# Pinned raw files (label|revision|sha256|url).
+tcping/Makefile|009e8168cbbe1262f6cb65a385a28c9b1d82ae66|75be118f0f9867a323a69037095dc7f323e601b88877fc16307499322e5477ad|https://raw.githubusercontent.com/Openwrt-Passwall/openwrt-passwall-packages/009e8168cbbe1262f6cb65a385a28c9b1d82ae66/tcping/Makefile
+quickstart/istore_backend.lua|5582185bf6654f1ee858729e0c4746cdc926cf1d|5eb5e0524a42b62895ee8163d50bf1d78999db7c1321646fdcca3c99c26249e2|https://gist.githubusercontent.com/puteulanus/1c180fae6bccd25e57eb6d30b7aa28aa/raw/5582185bf6654f1ee858729e0c4746cdc926cf1d/istore_backend.lua
+ath11k-firmware/Makefile|f9b0ce7650fdcc7f4793256a3ae43c1132e2bc49|7cd7f6f77c9c8689e61d78a459545ad03a7f83224820155c0d4e5e88e31d47f8|https://raw.githubusercontent.com/VIKINGYFY/immortalwrt/f9b0ce7650fdcc7f4793256a3ae43c1132e2bc49/package/firmware/ath11k-firmware/Makefile

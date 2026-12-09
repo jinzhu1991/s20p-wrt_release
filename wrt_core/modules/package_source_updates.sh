@@ -9,6 +9,10 @@ update_golang() {
             echo "错误：克隆 golang 仓库 $GOLANG_REPO 失败" >&2
             exit 1
         fi
+        if ! pin_repo_to_commit ./feeds/packages/lang/golang "sbwml/packages_lang_golang"; then
+            echo "错误：无法固定 golang 源码提交" >&2
+            exit 1
+        fi
     fi
 }
 
@@ -20,6 +24,11 @@ check_default_settings() {
         local tmp_dir
         tmp_dir=$(mktemp -d)
         if git_retry clone --depth 1 --filter=blob:none --sparse https://github.com/immortalwrt/immortalwrt.git "$tmp_dir"; then
+            if ! pin_repo_to_commit "$tmp_dir" "immortalwrt/immortalwrt"; then
+                echo "错误：无法固定 default-settings 源码提交" >&2
+                rm -rf "$tmp_dir"
+                exit 1
+            fi
             pushd "$tmp_dir" >/dev/null
             git_retry sparse-checkout set package/emortal/default-settings
             mkdir -p "$(dirname "$settings_dir")"
@@ -47,6 +56,10 @@ add_ax6600_led() {
         echo "错误：从 $repo_url 克隆 luci-app-athena-led 仓库失败" >&2
         exit 1
     fi
+    if ! pin_repo_to_commit "$athena_led_dir" "NONGFAH/luci-app-athena-led"; then
+        echo "错误：无法固定 luci-app-athena-led 源码提交" >&2
+        exit 1
+    fi
 
     if [ -d "$athena_led_dir" ]; then
         chmod +x "$athena_led_dir/root/usr/sbin/athena-led"
@@ -67,6 +80,10 @@ add_timecontrol() {
         echo "错误：从 $repo_url 克隆 luci-app-timecontrol 仓库失败" >&2
         exit 1
     fi
+    if ! pin_repo_to_commit "$timecontrol_dir" "sirpdboy/luci-app-timecontrol"; then
+        echo "错误：无法固定 luci-app-timecontrol 源码提交" >&2
+        exit 1
+    fi
 }
 
 
@@ -82,6 +99,10 @@ update_smartdns() {
         echo "错误：从 $SMARTDNS_REPO 克隆 smartdns 仓库失败" >&2
         exit 1
     fi
+    if ! pin_repo_to_commit "$SMARTDNS_DIR" "ZqinKing/openwrt-smartdns"; then
+        echo "错误：无法固定 smartdns 源码提交" >&2
+        exit 1
+    fi
 
     install -Dm644 "$BASE_PATH/patches/100-smartdns-optimize.patch" "$SMARTDNS_DIR/patches/100-smartdns-optimize.patch"
     sed -i '/define Build\/Compile\/smartdns-ui/,/endef/s/CC=\$(TARGET_CC)/CC="\$(TARGET_CC_NOCACHE)"/' "$SMARTDNS_DIR/Makefile"
@@ -90,6 +111,10 @@ update_smartdns() {
     rm -rf "$LUCI_APP_SMARTDNS_DIR"
     if ! git_retry clone --depth=1 "$LUCI_APP_SMARTDNS_REPO" "$LUCI_APP_SMARTDNS_DIR"; then
         echo "错误：从 $LUCI_APP_SMARTDNS_REPO 克隆 luci-app-smartdns 仓库失败" >&2
+        exit 1
+    fi
+    if ! pin_repo_to_commit "$LUCI_APP_SMARTDNS_DIR" "pymumu/luci-app-smartdns"; then
+        echo "错误：无法固定 luci-app-smartdns 源码提交" >&2
         exit 1
     fi
 }
@@ -110,6 +135,10 @@ update_mwan3_fw4() {
         echo "错误：从 $mwan3_repo 克隆 mwan3 仓库失败" >&2
         exit 1
     fi
+    if ! pin_repo_to_commit "$mwan3_dir" "dl12345/mwan3"; then
+        echo "错误：无法固定 mwan3 源码提交" >&2
+        exit 1
+    fi
 
     # 上游 mwan3 Makefile 的 PKG_BUILD_DEPENDS 写成了 libnetfilter_conntrack（下划线），
     # 实际包名是 libnetfilter-conntrack（连字符），修正以消除 defconfig 警告并保证可构建。
@@ -118,6 +147,10 @@ update_mwan3_fw4() {
     echo "正在更新 luci-app-mwan3 fw4 适配版本..."
     if ! git_retry clone --depth 1 -b "$mwan3_branch" "$luci_app_mwan3_repo" "$luci_app_mwan3_dir"; then
         echo "错误：从 $luci_app_mwan3_repo 克隆 luci-app-mwan3 仓库失败" >&2
+        exit 1
+    fi
+    if ! pin_repo_to_commit "$luci_app_mwan3_dir" "dl12345/luci-app-mwan3"; then
+        echo "错误：无法固定 luci-app-mwan3 源码提交" >&2
         exit 1
     fi
 }
@@ -165,6 +198,12 @@ _sync_luci_lib_docker() {
             echo "错误：从 $repo_url 克隆 luci-lib-docker 仓库失败" >&2
             exit 1
         fi
+        if ! pin_repo_to_commit luci-lib-docker-tmp "lisaac/luci-lib-docker"; then
+            echo "错误：无法固定 luci-lib-docker 源码提交" >&2
+            rm -rf "$BUILD_DIR/feeds/luci/libs/luci-lib-docker-tmp"
+            cd "$BUILD_DIR" || return 1
+            exit 1
+        fi
         cd luci-lib-docker-tmp || return
 
         git_retry sparse-checkout init --cone
@@ -196,6 +235,12 @@ update_dockerman() {
 
         if ! git_retry clone --filter=blob:none --no-checkout "$repo_url" dockerman; then
             echo "错误：从 $repo_url 克隆 dockerman 仓库失败" >&2
+            exit 1
+        fi
+        if ! pin_repo_to_commit dockerman "lisaac/luci-app-dockerman"; then
+            echo "错误：无法固定 dockerman 源码提交" >&2
+            cd "$BUILD_DIR" || return 1
+            rm -rf "$BUILD_DIR/feeds/luci/applications/dockerman"
             exit 1
         fi
         cd dockerman || return
@@ -232,6 +277,10 @@ add_quickfile() {
         echo "错误：从 $repo_url 克隆 luci-app-quickfile 仓库失败" >&2
         exit 1
     fi
+    if ! pin_repo_to_commit "$target_dir" "sbwml/luci-app-quickfile"; then
+        echo "错误：无法固定 luci-app-quickfile 源码提交" >&2
+        exit 1
+    fi
 
     local makefile_path="$target_dir/quickfile/Makefile"
     if [ -f "$makefile_path" ]; then
@@ -246,33 +295,19 @@ add_quickfile() {
 
 
 update_package() {
-    # 根据上游版本信息刷新包版本与哈希。
+    # 仅刷新调用方显式指定的固定版本；不再查询上游 latest/release。
     local dir=$(find "$BUILD_DIR/package" \( -type d -o -type l \) -name "$1")
     if [ -z "$dir" ]; then
         return 0
     fi
-    local branch="$2"
-    if [ -z "$branch" ]; then
-        branch="releases"
+    local requested_version="${3:-}"
+    if [ -z "$requested_version" ]; then
+        echo "错误：update_package 必须显式指定固定版本，拒绝上游版本发现。" >&2
+        return 1
     fi
     local mk_path="$dir/Makefile"
     if [ -f "$mk_path" ]; then
-        local PKG_REPO=$(grep -oE "^PKG_GIT_URL.*github.com(/[-_a-zA-Z0-9]{1,}){2}" "$mk_path" | awk -F"/" '{print $(NF - 1) "/" $NF}')
-        if [ -z "$PKG_REPO" ]; then
-            PKG_REPO=$(grep -oE "^PKG_SOURCE_URL.*github.com(/[-_a-zA-Z0-9]{1,}){2}" "$mk_path" | awk -F"/" '{print $(NF - 1) "/" $NF}')
-            if [ -z "$PKG_REPO" ]; then
-                echo "错误：无法从 $mk_path 提取 PKG_REPO" >&2
-                return 1
-            fi
-        fi
-        local PKG_VER
-        if ! PKG_VER=$(curl_retry -fsSL "https://api.github.com/repos/$PKG_REPO/$branch" | jq -r '.[0] | .tag_name // .name'); then
-            echo "错误：从 https://api.github.com/repos/$PKG_REPO/$branch 获取版本信息失败" >&2
-            return 1
-        fi
-        if [ -n "$3" ]; then
-            PKG_VER="$3"
-        fi
+        local PKG_VER="$requested_version"
         local PKG_VER_CLEAN
         PKG_VER_CLEAN=$(echo "$PKG_VER" | sed 's/^v//')
         if grep -q "^PKG_GIT_SHORT_COMMIT:=" "$mk_path"; then

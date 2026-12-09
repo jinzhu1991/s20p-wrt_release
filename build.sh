@@ -387,6 +387,9 @@ run_container_build() {
         echo "BUILD_TARGET_SDK not specified in $INI_FILE. Using default: openwrt-25.12"
         build_target_sdk="immortalwrt/sdk:openwrt-25.12"
     fi
+    if [[ "$build_target_sdk" == "immortalwrt/sdk:openwrt-25.12" ]]; then
+        build_target_sdk="immortalwrt/sdk:openwrt-25.12@sha256:74ee63a3d66010bbf04e734965d467836c46ad7d46d6fb37d084466de0312fed"
+    fi
 
     container_name="$(echo "$Dev" | tr '[:upper:]' '[:lower:]' | tr '/:' '-_')-build-container"
 
@@ -681,10 +684,18 @@ verify_apk_config
 verify_daed_config .config "$DAED_PACKAGES_ENABLED"
 verify_honk_config .config "$HONK_PACKAGES_ENABLED"
 if [[ "$Dev" == "S20P-WIFI-YES" ]]; then
-    grep -qxF 'CONFIG_PACKAGE_app-meta-fastnet=y' .config || {
-        echo "错误：make defconfig 丢失了 app-meta-fastnet" >&2
-        exit 1
-    }
+    required_s20p_packages=(
+        docker luci-app-store luci-app-openclash tailscale frps ddnsto aria2
+        hd-idle nlbwmon luci-app-taskplan smartdns udpxy igmpproxy
+        luci-app-wol etherwake nginx-ssl fail2ban acme-acmesh acme-acmesh-dnsapi
+        app-meta-fastnet lucky
+    )
+    for pkg in "${required_s20p_packages[@]}"; do
+        grep -qxF "CONFIG_PACKAGE_$pkg=y" .config || {
+            echo "错误：make defconfig 丢失了必需包 $pkg" >&2
+            exit 1
+        }
+    done
 fi
 
 if [[ $Build_Mod == "debug" ]]; then
@@ -728,6 +739,6 @@ if ! find "$FIRMWARE_DIR" -maxdepth 1 -type f -name '*.manifest' -print -quit | 
     exit 1
 fi
 
-if [[ -d action_build ]]; then
+if [[ "$BUILD_DIR" == "action_build" ]]; then
     make clean
 fi

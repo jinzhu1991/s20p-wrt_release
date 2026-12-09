@@ -51,7 +51,7 @@ git_retry() {
 
 curl_retry() {
     network_retry curl --retry 3 --retry-delay 2 --retry-all-errors \
-        --connect-timeout 20 --max-time 1800 --low-speed-limit 1024 --low-speed-time 60 "$@"
+        --connect-timeout 20 --max-time 1800 "$@"
 }
 
 wget_retry() {

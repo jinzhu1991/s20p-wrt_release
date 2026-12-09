@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # target、kernel 与 base system 源码修正。
 
-set_official_openwrt_apk_repo() {
+configure_source_apk_repo() {
     local version_makefile="$BUILD_DIR/include/version.mk"
 
     if [ ! -f "$version_makefile" ]; then
@@ -9,16 +9,17 @@ set_official_openwrt_apk_repo() {
         return 1
     fi
 
-    python3 - "$version_makefile" <<'PY'
+    # Never rewrite an ImmortalWrt build to consume OpenWrt binaries. The
+    # OpenWrt snapshots used by some S20P branches are retained, but the
+    # first-boot guard below pins base-files/kernel/kmods to the built ABI.
+    if ! python3 - "$version_makefile" <<'PYTHON'
 from pathlib import Path
-import re
 import sys
 
 path = Path(sys.argv[1])
 lines = path.read_text().splitlines(keepends=True)
 matches = [
-    index
-    for index, line in enumerate(lines)
+    line for line in lines
     if line.startswith("VERSION_REPO:=")
     and (
         "https://downloads.immortalwrt.org" in line
@@ -27,26 +28,16 @@ matches = [
 ]
 if len(matches) != 1:
     raise SystemExit("include/version.mk 中未找到唯一的 VERSION_REPO 定义")
+PYTHON
+    then
+        return 1
+    fi
 
-index = matches[0]
-line = lines[index]
-if "https://downloads.openwrt.org" in line:
-    raise SystemExit(0)
-if "https://downloads.immortalwrt.org" not in line:
-    raise SystemExit("include/version.mk 的 VERSION_REPO 不是可识别的官方仓库")
-
-lines[index], count = re.subn(
-    r"https://downloads\.immortalwrt\.org",
-    "https://downloads.openwrt.org",
-    line,
-    count=1,
-)
-if count != 1:
-    raise SystemExit("无法替换 include/version.mk 中的 VERSION_REPO")
-path.write_text("".join(lines))
-PY
-
-    echo "已将 APK 默认软件源切换为 OpenWrt 官方仓库。"
+    if grep -q 'https://downloads\.immortalwrt\.org' "$version_makefile"; then
+        echo "保留 ImmortalWrt 同源 APK 软件仓库。"
+    else
+        echo "保留 OpenWrt APK 软件仓库，并由 base/kmod 升级守卫固定 ABI。"
+    fi
 }
 
 disable_default_apk_mirror() {
@@ -84,7 +75,62 @@ PY
         return 1
     fi
 
-    echo "已禁用 APK 国内镜像替换，保留 OpenWrt 官方软件源。"
+    echo "已禁用 APK 国内镜像替换，保留源码对应的官方软件源。"
+}
+
+install_apk_upgrade_guard() {
+    local guard_path="$BUILD_DIR/package/base-files/files/etc/uci-defaults/99-s20p-apk-upgrade-guard"
+
+    # OpenWrt snapshots roll independently from this ImmortalWrt/S20P build.
+    # Exact world constraints prevent apk upgrade from replacing the kernel
+    # ABI packages while still allowing unrelated user packages to upgrade.
+    install -Dm544 /dev/stdin "$guard_path" <<'EOF'
+#!/bin/sh
+# Keep base/kmod packages on the ABI shipped by this firmware image.
+set -eu
+
+apk_bin=${APK_BIN:-}
+[ -n "$apk_bin" ] || apk_bin=$(command -v apk 2>/dev/null || true)
+[ -n "$apk_bin" ] || exit 0
+
+apk_world=${APK_WORLD:-/etc/apk/world}
+[ -f "$apk_world" ] || : > "$apk_world"
+
+tmp_dir=$(mktemp -d)
+trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
+
+awk '
+    /^[[:space:]]*(base-files|kernel|kmod-[^[:space:]=<>~@!]+)([[:space:]=<>~@!]|$)/ { next }
+    { print }
+' "$apk_world" > "$tmp_dir/world"
+
+if ! LC_ALL=C "$apk_bin" --no-network query --installed --fields name,version \
+    'base-files' 'kernel' 'kmod-*' > "$tmp_dir/installed"; then
+    echo "Unable to query installed APK packages; ABI pins were not changed." >&2
+    exit 1
+fi
+
+awk '
+    /^Name:[[:space:]]*/ {
+        name = $0
+        sub(/^Name:[[:space:]]*/, "", name)
+        next
+    }
+    /^Version:[[:space:]]*/ {
+        if (name != "") {
+            version = $0
+            sub(/^Version:[[:space:]]*/, "", version)
+            if (name == "base-files" || name == "kernel" || name ~ /^kmod-/)
+                print name "=" version
+            name = ""
+        }
+    }
+' "$tmp_dir/installed" | LC_ALL=C sort -u >> "$tmp_dir/world"
+
+if ! cmp -s "$tmp_dir/world" "$apk_world"; then
+    cat "$tmp_dir/world" > "$tmp_dir/world.new" && mv -f "$tmp_dir/world.new" "$apk_world"
+fi
+EOF
 }
 
 fix_autocore_mtwifi_temperature() {
@@ -109,8 +155,9 @@ fix_default_set() {
         find "$BUILD_DIR/feeds/luci/collections/" -type f -name "Makefile" -exec sed -i "s/luci-theme-bootstrap/luci-theme-$THEME_SET/g" {} \;
     fi
 
-    set_official_openwrt_apk_repo
+    configure_source_apk_repo
     disable_default_apk_mirror
+    install_apk_upgrade_guard
 
     install -Dm544 "$BASE_PATH/patches/990_set_argon_primary" "$BUILD_DIR/package/base-files/files/etc/uci-defaults/990_set_argon_primary"
     install -Dm544 "$BASE_PATH/patches/991_custom_settings" "$BUILD_DIR/package/base-files/files/etc/uci-defaults/991_custom_settings"
@@ -437,22 +484,28 @@ apply_hash_fixes() {
 
 update_ath11k_fw() {
     local makefile="$BUILD_DIR/package/firmware/ath11k-firmware/Makefile"
-    local new_mk="$BASE_PATH/patches/ath11k_fw.mk"
-    local url="https://raw.githubusercontent.com/VIKINGYFY/immortalwrt/refs/heads/main/package/firmware/ath11k-firmware/Makefile"
+    local url="https://raw.githubusercontent.com/VIKINGYFY/immortalwrt/f9b0ce7650fdcc7f4793256a3ae43c1132e2bc49/package/firmware/ath11k-firmware/Makefile"
+    local expected_sha256="7cd7f6f77c9c8689e61d78a459545ad03a7f83224820155c0d4e5e88e31d47f8"
     local ipq60_target="$BUILD_DIR/target/linux/qualcommax/ipq60xx/target.mk"
     local ipq807_target="$BUILD_DIR/target/linux/qualcommax/ipq807x/target.mk"
+    local tmp_mk actual_sha256
 
     if [ -d "$(dirname "$makefile")" ]; then
         echo "正在更新 ath11k-firmware Makefile..."
-        if ! curl_retry -fsSL -o "$new_mk" "$url"; then
+        tmp_mk=$(mktemp) || exit 1
+        if ! curl_retry -fsSL -o "$tmp_mk" "$url"; then
             echo "错误：从 $url 下载 ath11k-firmware Makefile 失败" >&2
+            rm -f "$tmp_mk"
             exit 1
         fi
-        if [ ! -s "$new_mk" ]; then
-            echo "错误：下载的 ath11k-firmware Makefile 为空文件" >&2
+        actual_sha256=$(sha256sum "$tmp_mk" | awk '{print $1}')
+        if [ ! -s "$tmp_mk" ] || [ "$actual_sha256" != "$expected_sha256" ]; then
+            echo "错误：ath11k-firmware Makefile SHA256 不匹配（预期 $expected_sha256，实际 $actual_sha256）" >&2
+            rm -f "$tmp_mk"
             exit 1
         fi
-        mv -f "$new_mk" "$makefile"
+        chmod 0644 "$tmp_mk"
+        mv -f "$tmp_mk" "$makefile"
 
         if [ -f "$ipq60_target" ]; then
             sed -i 's/ath11k-firmware-ipq6018\([^-[:alnum:]_]\|$\)/ath11k-firmware-ipq6018-ddwrt\1/g' "$ipq60_target"

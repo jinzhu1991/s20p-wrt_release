@@ -7,3 +7,10 @@ routing|47047b160635faa7592786dea52dc5f10a9c3498
 telephony|d4acbe7fd8daa13aac70a886a67bed4a4434fad8
 openwrt_bandix|e9173f102306a447764b65a2a621bccd524c8c00
 luci_app_bandix|108369b8da05f01296a3ed0210a2ab60809712e5
+
+# Lucky 3.10.0 wanji_docker archives (arch|sha256).
+# Source: https://release.66666.host/v3.10.0beta/3.10.0_wanji_docker/checksums.txt
+# arm64|2b44be62fcb484c03976dc4eb62b9feabeedd01d631210b9d2ee1807262c5a63
+# armv7|e79001cc3b9e233b6ef67ee490df2d9abee1cae674f5ba9584c97b2f326dd041
+# i386|08545c7c8291370963b4fe2b8b0c6816f12af9d3a1898c9aab61bc958864bd9f
+# x86_64|00152b414af6b08ac0088e9354175bad31a848c0bc34244dd1e567a8e2ed47ca
