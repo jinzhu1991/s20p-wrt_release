@@ -16,6 +16,7 @@
 # Retention: keep N newest config-*.tar.gz plus their .sha256/meta/packages.
 
 . /lib/functions.sh
+. "${MAINTENANCE_LIB:-/usr/lib/libmaintenance.sh}"
 config_load backup
 config_get_bool enabled main enabled 0
 config_get target main target ""
@@ -65,11 +66,13 @@ cron_expr() {
 
 write_schedule() {
 	local expr tmp
-	tmp=/tmp/router-backup.cron.$$
+	cron_acquire || { log "cannot acquire crontab lock"; return 1; }
+	tmp=/etc/crontabs/.root.$$.tmp
 	if [ "$enabled" != "1" ]; then
 		grep -v '/usr/sbin/router-backup' /etc/crontabs/root >"$tmp" 2>/dev/null || :
-		mv "$tmp" /etc/crontabs/root
+		mv "$tmp" /etc/crontabs/root || { rm -f "$tmp"; cron_release; return 1; }
 		chmod 600 /etc/crontabs/root 2>/dev/null
+		cron_release
 		/etc/init.d/cron restart >/dev/null 2>&1 || kill -HUP $(pidof crond) 2>/dev/null
 		log "disabled; schedule removed"
 		return 0
@@ -77,8 +80,9 @@ write_schedule() {
 	expr=$(cron_expr)
 	grep -v '/usr/sbin/router-backup' /etc/crontabs/root >"$tmp" 2>/dev/null || :
 	echo "$expr /usr/sbin/router-backup # router-backup" >>"$tmp"
-	mv "$tmp" /etc/crontabs/root
+	mv "$tmp" /etc/crontabs/root || { rm -f "$tmp"; cron_release; return 1; }
 	chmod 600 /etc/crontabs/root 2>/dev/null
+	cron_release
 	/etc/init.d/cron restart >/dev/null 2>&1 || kill -HUP $(pidof crond) 2>/dev/null
 	log "schedule: $expr"
 	echo "$expr"
@@ -135,20 +139,14 @@ do_run() {
 	[ -n "$target" ] || { log "no target mounted"; exit 1; }
 	mountpoint -q "$target" || { log "$target is not a mountpoint"; exit 1; }
 
-	# Serialize backups and let safereboot wait instead of unmounting mid-run.
-	LOCKDIR=/var/run/router-backup.lock
-	if ! mkdir "$LOCKDIR" 2>/dev/null; then
-		oldpid=$(cat "$LOCKDIR/pid" 2>/dev/null)
-		if [ -n "$oldpid" ] && kill -0 "$oldpid" 2>/dev/null; then
-			log "another backup is running (pid $oldpid)"
-			exit 0
-		fi
-		log "removing stale backup lock"
-		rm -rf "$LOCKDIR"
-		mkdir "$LOCKDIR" 2>/dev/null || { log "cannot acquire backup lock"; exit 1; }
+	# Serialize all maintenance jobs and let safereboot wait instead of
+	# unmounting or restoring while a backup is running.
+	if ! maintenance_acquire; then
+		log "another maintenance job is running"
+		exit 1
 	fi
-	echo $$ >"$LOCKDIR/pid"
-	trap 'rm -rf "$LOCKDIR" 2>/dev/null; rm -f /s20p-backup.manifest' EXIT
+	trap 'maintenance_release; rm -f /s20p-backup.manifest' EXIT
+	trap 'exit 1' HUP INT TERM PIPE
 
 	# Require free space sized to the selected content: a small USB stick can
 	# still hold a config-only backup, while Docker/opt backups cannot fill
@@ -301,7 +299,7 @@ EOF
 
 	mkdir -p "$dir" || { log "cannot create $dir"; exit 1; }
 	tmpfile="$dir/.$file.tmp.$$"
-	trap 'rm -rf "$LOCKDIR" 2>/dev/null; rm -rf "$tmp"; rm -f "$tmpfile"; rm -f /s20p-backup.manifest' EXIT
+	trap 'maintenance_release; rm -rf "$tmp"; rm -f "$tmpfile"; rm -f /s20p-backup.manifest' EXIT
 
 	{
 		echo "S20P_BACKUP=1"
@@ -329,17 +327,17 @@ EOF
 
 	if command -v apk >/dev/null 2>&1; then
 		apk info >"$tmp/packages.raw" 2>/dev/null || {
-			log "package list generation failed"; exit 1; }
+			rm -f "$dir/$file"; log "package list generation failed"; exit 1; }
 		sort -u "$tmp/packages.raw" >"$dir/packages-$host-$ts.txt" || {
-			log "package list generation failed"; exit 1; }
+			rm -f "$dir/$file"; log "package list generation failed"; exit 1; }
 	else
 		opkg list-installed >"$tmp/packages.raw" 2>/dev/null || {
-			log "package list generation failed"; exit 1; }
+			rm -f "$dir/$file"; log "package list generation failed"; exit 1; }
 		awk '{print $1}' "$tmp/packages.raw" >"$dir/packages-$host-$ts.txt" || {
-			log "package list generation failed"; exit 1; }
+			rm -f "$dir/$file"; log "package list generation failed"; exit 1; }
 	fi
 	[ -s "$dir/packages-$host-$ts.txt" ] || {
-		log "package list is empty"; exit 1; }
+		rm -f "$dir/$file"; log "package list is empty"; exit 1; }
 	{
 		echo "host=$host"
 		echo "date=$ts"
@@ -352,9 +350,11 @@ EOF
 		echo "arch=$(apk --print-arch 2>/dev/null || uname -m)"
 		echo "board=$(ubus call system board 2>/dev/null | jsonfilter -e '@.board_name' 2>/dev/null)"
 		echo "size=$(wc -c <"$dir/$file" 2>/dev/null)"
-	} >"$dir/meta-$host-$ts.txt"
+	} >"$dir/meta-$host-$ts.txt" || {
+		rm -f "$dir/$file"; log "metadata generation failed"; exit 1; }
 	if command -v sha256sum >/dev/null 2>&1; then
-		(cd "$dir" && sha256sum "$file" >"$file.sha256") || log "warning: checksum generation failed"
+		(cd "$dir" && sha256sum "$file" >"$file.sha256") || {
+			rm -f "$dir/$file"; log "checksum generation failed"; exit 1; }
 	fi
 
 	ls -1t "$dir"/config-*.tar.gz 2>/dev/null | tail -n +$((keep + 1)) | while read -r f; do

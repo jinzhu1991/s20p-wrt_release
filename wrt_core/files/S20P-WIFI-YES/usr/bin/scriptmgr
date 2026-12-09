@@ -1,6 +1,7 @@
 #!/bin/sh
 # scriptmgr - persistent custom scripts with cron and event triggers
 . /lib/functions.sh
+. "${MAINTENANCE_LIB:-/usr/lib/libmaintenance.sh}"
 
 CONFIG=scriptmgr
 SCRIPTS=/etc/scripts
@@ -126,10 +127,12 @@ _write_one() {
 
 reload_cron() {
 	ensure_dirs
+	cron_acquire || { log_msg "cannot acquire crontab lock"; return 1; }
 	touch "$CRON"
 	sed -i "/$TAG/d" "$CRON" 2>/dev/null || true
 	config_load "$CONFIG"
 	config_foreach _write_one script
+	cron_release
 	/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1
 }
 

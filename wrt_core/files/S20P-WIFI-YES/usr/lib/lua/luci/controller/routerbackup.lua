@@ -122,6 +122,16 @@ local function human(n)
 	return tostring(n) .. " B"
 end
 
+local function restore_state()
+	return (fs.readfile("/var/run/router-restore.status") or ""):gsub("%s+$", "")
+end
+
+local function restore_output()
+	local data = fs.readfile("/var/run/router-restore.log") or ""
+	if #data > 65536 then data = data:sub(-65536) end
+	return data
+end
+
 function action_index()
 	local msg = nil
 	local action = http.formvalue("action")
@@ -197,28 +207,24 @@ function action_index()
 			msg = "配置已保存" .. (sched ~= "" and ("；计划：" .. sched) or "")
 		end
 	elseif action == "run" then
-		sys.call("/usr/sbin/router-backup >/tmp/routerbackup.out 2>&1")
-		msg = "备份结果：" .. (fs.readfile("/tmp/routerbackup.out") or "无输出")
+		local rc = sys.call("/usr/sbin/router-backup >/tmp/routerbackup.out 2>&1")
+		msg = "备份退出码：" .. tostring(rc) .. "；" .. (fs.readfile("/tmp/routerbackup.out") or "无输出")
 	elseif action == "restore" then
 		local file = http.formvalue("file") or ""
 		local cfg = getcfg()
-		if cfg.dir ~= "" and file:sub(1, #cfg.dir + 1) == cfg.dir .. "/" and file:match("%.tar%.gz$") then
+		if restore_state() == "running" then
+			msg = "已有恢复任务正在运行，请等待完成后再操作"
+		elseif cfg.dir ~= "" and file:sub(1, #cfg.dir + 1) == cfg.dir .. "/" and file:match("%.tar%.gz$") then
 			file = file:gsub("'", "'\\''")
 			local packages = http.formvalue("packages") == "1"
 			local want_data = http.formvalue("data") == "1"
 			local mode = ""
 			if want_data then mode = mode .. "--full " end
 			if packages then mode = mode .. "--packages " end
-			sys.call("(/usr/sbin/router-restore " .. mode .. "'" .. file .. "' >/tmp/routerrestore.out 2>&1) &")
-			if want_data and packages then
-				msg = "已开始恢复配置、数据和软件包，设备将在完成后重启"
-			elseif want_data then
-				msg = "已开始恢复配置和数据（/opt、Docker 卷等），设备将在完成后重启"
-			elseif packages then
-				msg = "已开始恢复配置和软件包，设备将在完成后重启"
-			else
-				msg = "已开始恢复配置，设备将在约 5 秒后重启"
-			end
+			fs.remove("/var/run/router-restore.status")
+			fs.remove("/var/run/router-restore.log")
+			sys.call("(/usr/sbin/router-restore " .. mode .. "'" .. file .. "' >/var/run/router-restore.log 2>&1) &")
+			msg = "恢复任务已启动；完成后刷新本页查看真实状态和日志"
 		else
 			msg = "非法的备份文件"
 		end
@@ -233,5 +239,7 @@ function action_index()
 		human = human,
 		esc = xml.pcdata,
 		mounted = mounted,
+		restore_state = restore_state(),
+		restore_output = restore_output(),
 	})
 end

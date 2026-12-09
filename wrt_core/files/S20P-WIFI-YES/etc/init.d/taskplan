@@ -1,4 +1,5 @@
 #!/bin/sh /etc/rc.common
+. "${MAINTENANCE_LIB:-/usr/lib/libmaintenance.sh}"
 # copyright by sirpdboy
 # Converted for OpenWrt 25.10
 
@@ -113,8 +114,10 @@ status() {
 
 start()
 {
+    cron_acquire || return 1
     del_cru
     run_taskplan
+    cron_release
     /etc/init.d/cron reload
     echo "$(date): taskplan started" >> $LOG
 }
@@ -122,8 +125,10 @@ start()
 boot()
 {
     # 启动时执行
+    cron_acquire || return 1
     del_cru
     run_taskplan
+    cron_release
     /etc/init.d/cron reload
 
     if [ -f $TT ] && [ -s $TT ]; then
@@ -136,7 +141,9 @@ boot()
 
 stop()
 {
+    cron_acquire || return 1
     del_cru
+    cron_release
     /etc/init.d/cron reload
 }
 

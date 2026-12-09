@@ -1,4 +1,5 @@
 #!/bin/sh
+. "${MAINTENANCE_LIB:-/usr/lib/libmaintenance.sh}"
 # Restore from a router-backup archive.
 #
 #   --check <archive>              validate archive, checksum and contents
@@ -49,14 +50,32 @@ done
 f="$1"
 [ -n "$f" ] && [ -f "$f" ] || usage
 
-tmp=$(mktemp) || exit 1
+RESTORE_STATUS="${RESTORE_STATUS:-/var/run/router-restore.status}"
+RESTORE_LOG="${RESTORE_LOG:-/var/run/router-restore.log}"
+if [ "$mode_check" = "0" ]; then
+	if ! maintenance_acquire; then
+		echo "another maintenance job is running" >&2
+		printf 'failed:maintenance-busy\n' >"$RESTORE_STATUS"
+		exit 1
+	fi
+	printf 'running\n' >"$RESTORE_STATUS"
+fi
+
+tmp=""
 config_archive=""
 stage_dir=""
 cleanup() {
+	rc=$?
+	if [ "$mode_check" = "0" ] && [ "$rc" -ne 0 ]; then
+		printf 'failed:%s\n' "$rc" >"$RESTORE_STATUS"
+	fi
 	rm -f "$tmp" "$config_archive"
 	[ -z "$stage_dir" ] || rm -rf "$stage_dir"
+	[ "$mode_check" = "0" ] && maintenance_release
 }
 trap cleanup EXIT
+trap 'exit 1' HUP INT TERM PIPE
+tmp=$(mktemp) || exit 1
 tar -tzf "$f" >"$tmp" 2>/dev/null || { echo "invalid or truncated archive"; exit 1; }
 if grep -Eq '(^/|(^|/)\.\.(/|$)|(^|/)\.(/|$)|//)' "$tmp"; then
 	echo "unsafe archive path rejected"; exit 1
@@ -131,6 +150,11 @@ for p in $clean_paths; do
 			;;
 	esac
 done
+
+if [ "$arch_mode" = "mixed" ] && [ -z "$clean_paths" ]; then
+	echo "mixed backup has no restorable data paths; refusing config-only extraction" >&2
+	exit 1
+fi
 
 if [ "$do_data" = "1" ] && [ -z "$clean_paths" ]; then
 	if [ "$do_config" = "1" ] && [ "$arch_mode" != "data" ] && [ "$arch_mode" != "mixed" ]; then
@@ -296,9 +320,11 @@ if [ "$do_config" != "1" ]; then
 		start_writers
 		echo "data restored: $clean_paths (services restarted, no reboot)"
 	fi
+	printf 'success\n' >"$RESTORE_STATUS"
 	exit 0
 fi
 
+printf 'success\n' >"$RESTORE_STATUS"
 if [ "$do_data" = "1" ]; then
 	echo "restore complete (config + data=$clean_paths). Rebooting in 5 seconds (Ctrl-C to cancel)..."
 else
