@@ -706,6 +706,7 @@ add_backup_info_to_sysupgrade() {
         /etc/iptv-channels.txt \
         /etc/hotplug.d/iface \
         /etc/notify.conf \
+        /root/luci-public-password.txt \
         /etc/config/scriptmgr \
         /etc/scripts \
         /opt/share/iptv

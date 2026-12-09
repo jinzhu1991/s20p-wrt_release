@@ -62,7 +62,9 @@ Internet
 - Jails：
   - `nginx-http-auth`：`/var/log/nginx/luci-error.log` 的 Basic Auth 失败。
   - `nginx-luci`：`/var/log/nginx/luci-access.log` 的 `POST /cgi-bin/luci` 403。
+  - `nginx-http-401`：未携带或错误的 Basic Auth 导致的 401，防止无认证请求刷日志。
 - 参数：`maxretry=5`、`findtime=10m`、`bantime=1h`，递增到 1w；`ignoreip` 含 `127.0.0.1`、`192.168.100.0/24`、`100.64.0.0/10`。
+- 日志每 15 分钟检查一次，超过 1 MB 时保留末尾 512 KB，并 reload fail2ban。
 - 防火墙的 `/etc/firewall.fail2ban` include 已禁用：避免开机 S19 早于 nginx S80 启动 fail2ban，导致日志文件不存在；`inet f2b-table` 在 fw4 reload 后仍保留，不需要该 include。
 - 测试：`fail2ban-regex` 对 f3322 的 401 行、LuCI 403 行均匹配；两个 jail 均为 active。
 
@@ -99,7 +101,9 @@ Internet
 - `/etc/hotplug.d/acme/10-nginx`：ACME issued/renewed → 更新证书 + reload nginx
 - `/etc/hotplug.d/iface/95-luci-acme`：WAN up 且证书不是 LE 时触发一次签发
 - `/etc/fail2ban/filter.d/nginx-luci.conf`
+- `/etc/fail2ban/filter.d/nginx-http-401.conf`
 - `/etc/fail2ban/jail.d/luci.conf`
+- `/usr/bin/luci-log-rotate`
 - `/etc/uci-defaults/95-luci-public`：首次启动配置 nginx/acme/防火墙/密码/证书/cron
 - `/etc/config/acme`：dynv6 DNS-01，RSA 2048，token 从 DDNS 配置读取
 - `/etc/nginx/conf.d/luci-common.locations`：8443 同源 FastNet `/webui/`、`/api/`、`/ping`、`/upload` 反代（LAN/Tailscale only）

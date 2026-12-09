@@ -53,6 +53,10 @@ if ! ip route show default 2>/dev/null | grep -q "dev pppoe-wan"; then
     log "跳过: 无默认路由"
     exit 0
 fi
+if ! uci -q get network.pppoe-iptv >/dev/null 2>&1; then
+    log "跳过: 未配置 pppoe-iptv"
+    exit 0
+fi
 
 iptv_ip() { ip -4 addr show pppoe-iptv 2>/dev/null | awk '/inet /{print $2; exit}' | cut -d/ -f1; }
 iptv_up() { ubus call network.interface.iptv status 2>/dev/null | grep -q '"up": *true'; }
@@ -103,15 +107,23 @@ log "检测异常: ip=${IP:-无} up=$UP"
 # ---------- 读取状态（LVL 必须从 state 恢复，这是 v1 的 bug）----------
 LVL=0
 LAST=0
+FAILS=0
+NEXT=0
 if [ -f "$STATE" ]; then
     . "$STATE" 2>/dev/null
     LVL=${LVL:-0}
     LAST=${LAST:-0}
+    FAILS=${FAILS:-0}
+    NEXT=${NEXT:-0}
 fi
 NOW=$(date +%s)
 
-# 统一大写 FORCE 判断
+# 统一大写 FORCE 判断。FORCE 只做轻量 L1，避免 netguard 刚重启网络后又立刻 L3。
 FORCE_V=$(echo "${FORCE:-0}" | tr 'a-z' 'A-Z')
+if [ "$NOW" -lt "${NEXT:-0}" ]; then
+    log "退避中: 剩 $((NEXT - NOW))s，不执行网络重启"
+    exit 0
+fi
 if [ "$FORCE_V" != "1" ]; then
     ELAPSED=$((NOW - LAST))
     if [ "$ELAPSED" -lt "$COOLDOWN" ]; then
@@ -143,6 +155,8 @@ check_ok() {
 }
 
 START_LVL=$LVL
+MAX_LVL=2
+[ "$FORCE_V" = "1" ] && MAX_LVL=0
 DONE=0
 
 # L1: 仅 ifup（最常见，10 秒内见效）
@@ -154,7 +168,7 @@ if [ "$START_LVL" -le 0 ] && [ "$DONE" -eq 0 ]; then
 fi
 
 # L2: 重建 eth1.43（解决 DEVICE_CLAIM_FAILED）
-if [ "$START_LVL" -le 1 ] && [ "$DONE" -eq 0 ]; then
+if [ "$START_LVL" -le 1 ] && [ "$MAX_LVL" -ge 1 ] && [ "$DONE" -eq 0 ]; then
     log "L2: 重建 eth1.43 + network reload + ifup iptv"
     ip link del eth1.43 2>/dev/null
     sleep 2
@@ -166,7 +180,7 @@ if [ "$START_LVL" -le 1 ] && [ "$DONE" -eq 0 ]; then
 fi
 
 # L3: network restart 兜底
-if [ "$START_LVL" -le 2 ] && [ "$DONE" -eq 0 ]; then
+if [ "$START_LVL" -le 2 ] && [ "$MAX_LVL" -ge 2 ] && [ "$DONE" -eq 0 ]; then
     log "L3: network restart + ifup iptv（兜底）"
     /etc/init.d/network restart >/dev/null 2>&1
     sleep 25
@@ -181,8 +195,18 @@ if [ "$DONE" -eq 1 ]; then
     exit 0
 fi
 
-# 全部失败：记录时间戳触发冷却，下次从 L2 起（L1 已知无效就别浪费 12 秒）
-echo "LVL=2 LAST=$(date +%s)" > "$STATE"
-log "L1/L2/L3 全部失败（ip=${IP:-无} up=$UP），${COOLDOWN}s 后从 L2 重试"
-/usr/bin/notify.sh CRIT IPTVFAIL "IPTV 三级修复全部失败，${COOLDOWN}s 后重试——需人工检查"
+# 全部失败：短冷却后逐级重试；连续失败 3 轮后退避 1 小时，避免反复重启全网。
+FAILS=$((FAILS + 1))
+if [ "$FAILS" -ge 3 ]; then
+    NEXT=$((NOW + 3600))
+    LVL=0
+    FAILS=0
+    log "IPTV 连续失败，进入 1 小时退避；期间不再重启网络"
+else
+    NEXT=0
+    LVL=2
+fi
+echo "LVL=$LVL LAST=$NOW FAILS=$FAILS NEXT=$NEXT" > "$STATE"
+log "修复失败（ip=${IP:-无} up=$UP），失败计数=$FAILS，下次退避至=${NEXT:-无}"
+/usr/bin/notify.sh CRIT IPTVFAIL "IPTV 修复失败，已限制自动重启频率——需人工检查"
 exit 0

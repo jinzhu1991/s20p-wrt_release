@@ -135,9 +135,10 @@ export default defineComponent({
 		async function load() {
 			try {
 				const result = await context.request('/summary');
+				const interval = Number(result.interval);
 				data.value = {
 					checkedAt: Number(result.checkedAt) || 0,
-					interval: Number(result.interval) || 300,
+					interval: Number.isFinite(interval) ? interval : 300,
 					sites: Array.isArray(result.sites) ? result.sites : []
 				};
 			} catch (e) {
@@ -152,7 +153,8 @@ export default defineComponent({
 				draft.value = (result.sites || []).map(function(site) {
 					return { name: site.name || '', url: site.url || '', short: site.short || '' };
 				});
-				draftInterval.value = Math.max(0, Math.round((Number(result.interval) || 300) / 60));
+				const interval = Number(result.interval);
+				draftInterval.value = Math.max(0, Math.round((Number.isFinite(interval) ? interval : 300) / 60));
 				editorVersion.value++;
 				editing.value = true;
 			} catch (e) {
@@ -230,7 +232,8 @@ export default defineComponent({
 				draft.value = (result.sites || []).map(function(site) {
 					return { name: site.name || '', url: site.url || '', short: site.short || '' };
 				});
-				draftInterval.value = Math.max(0, Math.round((Number(result.interval) || 300) / 60));
+				const interval = Number(result.interval);
+				draftInterval.value = Math.max(0, Math.round((Number.isFinite(interval) ? interval : 300) / 60));
 				editorVersion.value++;
 				await load();
 			} catch (e) {

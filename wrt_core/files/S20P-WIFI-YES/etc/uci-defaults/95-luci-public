@@ -2,13 +2,21 @@
 # First-boot setup for public LuCI: nginx TLS + Basic Auth + fail2ban + ACME.
 # Idempotent; safe to run again manually.
 
-# Locate the dynv6 DDNS domain/token (token is reused for DNS-01).
-DOMAIN=$(uci -q get ddns.myddns_dynv6_v4.domain)
-TOKEN=$(uci -q get ddns.myddns_dynv6_v4.username)
-[ -n "$DOMAIN" ] || DOMAIN=$(uci -q get ddns.myddns_ipv6.domain)
-[ -n "$TOKEN" ] || TOKEN=$(uci -q get ddns.myddns_ipv6.username)
+# Locate a matching dynv6 DDNS domain/token pair. Never mix credentials from
+# different DDNS sections and never use the package's placeholder values.
+DOMAIN=""
+TOKEN=""
+for section in myddns_dynv6_v4 myddns_ipv6; do
+	d=$(uci -q get "ddns.$section.domain")
+	t=$(uci -q get "ddns.$section.username")
+	case "$d" in ''|*yourhost*|*example.com*) continue ;; esac
+	case "$t" in ''|*your_username*|*your_password*) continue ;; esac
+	[ -n "$d" ] && [ -n "$t" ] && { DOMAIN="$d"; TOKEN="$t"; break; }
+done
 
 # nginx UCI: one TLS server on 8443, stable cert paths, no port-80 server.
+[ -f /etc/config/nginx ] && [ ! -f /etc/config/nginx.pre-public ] && \
+	cp -p /etc/config/nginx /etc/config/nginx.pre-public
 uci -q get nginx._lan >/dev/null 2>&1 || uci set nginx._lan=server
 uci set nginx.global=main
 uci set nginx.global.uci_enable='true'
@@ -25,6 +33,7 @@ uci set nginx._lan.ssl_session_cache='shared:SSL:32k'
 uci set nginx._lan.ssl_session_timeout='64m'
 uci set nginx._lan.access_log='/var/log/nginx/luci-access.log combined'
 uci -q delete nginx._redirect2ssl
+uci -q delete nginx.http_only
 uci commit nginx
 
 # Basic Auth password (per-device random, printed to /root/luci-public-password.txt).
@@ -32,29 +41,28 @@ if [ ! -s /etc/nginx/luci.htpasswd ]; then
 	/usr/bin/luci-public-passwd >/dev/null 2>&1
 fi
 
-# ACME config from the dynv6 DDNS credentials.
+# ACME config from the dynv6 DDNS credentials. Manage only acme.luci; never
+# delete unrelated certificate sections owned by the user.
 if [ -n "$DOMAIN" ] && [ -n "$TOKEN" ]; then
-	if ! uci -q get acme.luci >/dev/null 2>&1; then
-		for s in $(uci show acme 2>/dev/null | sed -n 's/^acme\.\([^.]*\)=cert$/\1/p'); do
-			uci -q delete "acme.$s"
-		done
-		uci -q get "acme.@acme[0]" >/dev/null 2>&1 || uci set "acme.@acme[0]=acme"
-		uci set acme.luci=cert
-		uci set acme.luci.enabled='1'
-		uci set acme.luci.staging='0'
-		uci add_list acme.luci.domains="$DOMAIN"
-		uci set acme.luci.validation_method='dns'
-		uci set acme.luci.dns='dns_dynv6'
-		uci set acme.luci.key_type='rsa2048'
-		uci set acme.luci.dns_wait='60'
-		uci add_list acme.luci.credentials="DYNV6_TOKEN=$TOKEN"
+	uci -q get acme.luci >/dev/null 2>&1 || uci set acme.luci=cert
+	uci -q get "acme.@acme[0]" >/dev/null 2>&1 || uci set "acme.@acme[0]=acme"
+	uci set acme.luci.enabled='1'
+	uci set acme.luci.staging='0'
+	uci -q delete acme.luci.domains
+	uci add_list acme.luci.domains="$DOMAIN"
+	uci set acme.luci.validation_method='dns'
+	uci set acme.luci.dns='dns_dynv6'
+	uci set acme.luci.key_type='rsa2048'
+	uci set acme.luci.dns_wait='60'
+	uci -q delete acme.luci.credentials
+	uci add_list acme.luci.credentials="DYNV6_TOKEN=$TOKEN"
+	uci -q get "acme.@acme[0].account_email" >/dev/null 2>&1 || \
 		uci set "acme.@acme[0].account_email=admin@$DOMAIN"
-		uci commit acme
-	fi
+	uci commit acme
 fi
 
 # Stable certificate (self-signed fallback until ACME completes).
-/usr/bin/luci-public-cert
+/usr/bin/luci-public-cert || exit 1
 
 # f3322.net cannot get a public certificate; use a long-lived self-signed one.
 # Remove the abandoned 8444 FastNet proxy if upgrading from an earlier build.
@@ -63,7 +71,7 @@ rm -f /etc/nginx/conf.d/luci.locations \
 	/etc/nginx/conf.d/fastnet-proxy.inc \
 	/usr/bin/luci-fastnet-cert
 [ -f /etc/nginx/conf.d/00-http.conf ] || printf 'server_names_hash_bucket_size 64;\n' > /etc/nginx/conf.d/00-http.conf
-/usr/bin/luci-f3322-cert
+/usr/bin/luci-f3322-cert || exit 1
 
 # Firewall rule for the public HTTPS port.
 found=0
@@ -96,15 +104,23 @@ done
 uci commit firewall
 
 # Keep fail2ban out of the firewall reload hook: it must start after nginx
-# (S95 vs S80) so its log files already exist.
+# (S95 vs S80) so its log files already exist. Create a named disabled include
+# so the package's 99_fail2ban default does not add an enabled one later.
 i=0
 while uci -q get "firewall.@include[$i]" >/dev/null 2>&1; do
 	if [ "$(uci -q get "firewall.@include[$i].path")" = "/etc/firewall.fail2ban" ]; then
 		uci set "firewall.@include[$i].enabled=0"
-		uci commit firewall
+		uci set "firewall.@include[$i].reload=0"
 	fi
 	i=$((i+1))
 done
+if ! uci -q get firewall.fail2ban >/dev/null 2>&1; then
+	uci set firewall.fail2ban=include
+	uci set firewall.fail2ban.path='/etc/firewall.fail2ban'
+	uci set firewall.fail2ban.enabled='0'
+	uci set firewall.fail2ban.reload='0'
+fi
+uci commit firewall
 
 # Daily cert refresh + nginx reload (acme hotplug also does this on renewal).
 CRON=/etc/crontabs/root
@@ -112,7 +128,9 @@ touch "$CRON" 2>/dev/null
 add_line() {
 	grep -qF "$1" "$CRON" 2>/dev/null || printf '%s\n' "$1" >> "$CRON"
 }
-add_line '10 0 * * * /usr/bin/luci-public-cert && /etc/init.d/nginx reload # s20p-luci-cert'
+sed -i '\|/usr/bin/luci-public-cert && /etc/init.d/nginx reload # s20p-luci-cert|d' "$CRON" 2>/dev/null || true
+add_line '10 0 * * * /usr/bin/luci-public-cert && /usr/bin/luci-f3322-cert && /etc/init.d/nginx reload # s20p-luci-cert'
+add_line '*/15 * * * * /usr/bin/luci-log-rotate # s20p-luci-log'
 /etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1
 
 /etc/init.d/nginx enable
@@ -120,7 +138,8 @@ add_line '10 0 * * * /usr/bin/luci-public-cert && /etc/init.d/nginx reload # s20
 /etc/init.d/acme enable
 
 # Apply now when the script is run on an already-booted system.
-/etc/init.d/nginx restart >/dev/null 2>&1
-/etc/init.d/fail2ban restart >/dev/null 2>&1
+nginx -t -c /etc/nginx/uci.conf >/dev/null 2>&1 || exit 1
+/etc/init.d/nginx restart >/dev/null 2>&1 || exit 1
+/etc/init.d/fail2ban restart >/dev/null 2>&1 || exit 1
 
 exit 0

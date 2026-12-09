@@ -98,13 +98,17 @@ status_cfg() {
 
 # ---------- run ----------
 normalize_path() {
-	local p="$1"
+	local p="${1:-}"
+	case "$p" in
+		/*) ;;
+		*) return 1 ;;
+	esac
 	p=${p#/}
 	p=${p%/}
 	case "$p" in
-		''|*..*) return 1 ;;
+		''|.|..|*..*|*//*|*/./*|*/.|*/|*[!A-Za-z0-9._/-]*) return 1 ;;
 	esac
-	echo "$p"
+	printf '%s\n' "$p"
 }
 
 docker_root() {
@@ -258,8 +262,11 @@ EOF
 		mode=mixed
 	elif [ "$include_config" = "1" ]; then
 		mode=config
-	else
+	elif [ -n "$data_paths" ]; then
 		mode=data
+	else
+		log "nothing to back up: enable config or select at least one data path"
+		exit 1
 	fi
 
 	# Built-in excludes (re-downloadable data)
@@ -321,10 +328,18 @@ EOF
 	mv "$tmpfile" "$dir/$file" || { log "cannot finalize archive"; exit 1; }
 
 	if command -v apk >/dev/null 2>&1; then
-		apk info 2>/dev/null | sort -u >"$dir/packages-$host-$ts.txt"
+		apk info >"$tmp/packages.raw" 2>/dev/null || {
+			log "package list generation failed"; exit 1; }
+		sort -u "$tmp/packages.raw" >"$dir/packages-$host-$ts.txt" || {
+			log "package list generation failed"; exit 1; }
 	else
-		opkg list-installed 2>/dev/null | awk '{print $1}' >"$dir/packages-$host-$ts.txt"
+		opkg list-installed >"$tmp/packages.raw" 2>/dev/null || {
+			log "package list generation failed"; exit 1; }
+		awk '{print $1}' "$tmp/packages.raw" >"$dir/packages-$host-$ts.txt" || {
+			log "package list generation failed"; exit 1; }
 	fi
+	[ -s "$dir/packages-$host-$ts.txt" ] || {
+		log "package list is empty"; exit 1; }
 	{
 		echo "host=$host"
 		echo "date=$ts"

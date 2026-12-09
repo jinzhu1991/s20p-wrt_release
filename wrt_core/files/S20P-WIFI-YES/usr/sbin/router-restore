@@ -15,6 +15,21 @@ usage() {
 	echo "usage: $0 [--check] [--full|--data] [--packages] <config-*.tar.gz>" >&2
 	exit 1
 }
+
+canonical_path() {
+	local p="${1:-}"
+	case "$p" in
+		/*) ;;
+		*) p="/$p" ;;
+	esac
+	p=${p#/}
+	p=${p%/}
+	case "$p" in
+		''|.|..|*..*|*//*|*/./*|*/.|*/|*[!A-Za-z0-9._/-]*) return 1 ;;
+	esac
+	printf '%s\n' "$p"
+}
+
 mode_check=0
 do_config=1
 do_data=0
@@ -35,9 +50,15 @@ f="$1"
 [ -n "$f" ] && [ -f "$f" ] || usage
 
 tmp=$(mktemp) || exit 1
-trap 'rm -f "$tmp"' EXIT
+config_archive=""
+stage_dir=""
+cleanup() {
+	rm -f "$tmp" "$config_archive"
+	[ -z "$stage_dir" ] || rm -rf "$stage_dir"
+}
+trap cleanup EXIT
 tar -tzf "$f" >"$tmp" 2>/dev/null || { echo "invalid or truncated archive"; exit 1; }
-if grep -Eq '(^/|(^|/)\.\.(/|$))' "$tmp"; then
+if grep -Eq '(^/|(^|/)\.\.(/|$)|(^|/)\.(/|$)|//)' "$tmp"; then
 	echo "unsafe archive path rejected"; exit 1
 fi
 
@@ -75,19 +96,18 @@ fi
 # Sanitise DATA_PATHS and keep only entries that really exist in the archive.
 clean_paths=""
 for p in $data_paths; do
-	p=${p#/}
-	p=${p%/}
-	case "$p" in
-		''|.|..|*..*|*[!A-Za-z0-9._/-]*)
-			echo "skip unsafe data path: $p" >&2
-			continue ;;
-	esac
-	# Never let a data archive overwrite the running system.
+	if ! canonical=$(canonical_path "$p"); then
+		echo "unsafe data path rejected: $p" >&2
+		exit 1
+	fi
+	p="$canonical"
+	# Never let a data archive overwrite the running system or live overlay.
 	case "$p" in
 		etc|etc/*|usr|usr/*|lib|lib/*|bin|bin/*|sbin|sbin/*|www|www/*|\
-		var|var/*|rom|rom/*|dev|dev/*|proc|proc/*|sys|sys/*|tmp|tmp/*|run|run/*)
-			echo "skip system path in data archive: $p" >&2
-			continue ;;
+		var|var/*|rom|rom/*|dev|dev/*|proc|proc/*|sys|sys/*|tmp|tmp/*|run|run/*|\
+		overlay|overlay/*|root|root/*|mnt)
+			echo "system path in data archive rejected: $p" >&2
+			exit 1 ;;
 	esac
 	if ! awk -v p="$p" '$0 == p || index($0, p "/") == 1 { found=1; exit } END { exit(found ? 0 : 1) }' "$tmp"; then
 		echo "data path not in archive, skipped: $p" >&2
@@ -122,12 +142,6 @@ if [ "$do_data" = "1" ] && [ -z "$clean_paths" ]; then
 	fi
 fi
 
-if [ "$mode_check" = "1" ]; then
-	echo "OK: $f"
-	echo "config=$has_config data=${clean_paths:-none} mode=${arch_mode:-unknown}"
-	exit 0
-fi
-
 # Refuse cross-device restores. Metadata is absent on old archives, so only
 # enforce the check when we actually know the saved board.
 saved_board=$(get_meta board)
@@ -152,6 +166,12 @@ if [ "$do_packages" = "1" ]; then
 	fi
 fi
 
+if [ "$mode_check" = "1" ]; then
+	echo "OK: $f"
+	echo "config=$has_config data=${clean_paths:-none} mode=${arch_mode:-unknown}"
+	exit 0
+fi
+
 # Refuse to start a data restore that cannot fit, otherwise tar can fail
 # halfway and leave a partially overwritten /opt.
 if [ "$do_data" = "1" ]; then
@@ -169,30 +189,81 @@ if [ "$do_data" = "1" ]; then
 	done
 fi
 
+stop_writers() {
+	for svc in dockerd samba4 aria2 nlbwmon ysp-live; do
+		[ -x "/etc/init.d/$svc" ] && /etc/init.d/$svc stop >/dev/null 2>&1
+	done
+	sleep 1
+}
+
+start_writers() {
+	for svc in dockerd samba4 aria2 nlbwmon ysp-live; do
+		[ -x "/etc/init.d/$svc" ] && /etc/init.d/$svc start >/dev/null 2>&1
+	done
+}
+
 if [ "$do_config" = "1" ]; then
-	sysupgrade -b "/tmp/pre-restore-$(date +%Y%m%d-%H%M%S).tar.gz" 2>/dev/null
+	sysupgrade -b "/tmp/pre-restore-$(date +%Y%m%d-%H%M%S).tar.gz" 2>/dev/null || {
+		echo "pre-restore safety backup failed"; exit 1; }
 fi
 
 # Stop writers before touching live data. dockerd also tears down containers.
 if [ "$do_data" = "1" ]; then
-	for svc in dockerd samba4 aria2 nlbwmon; do
-		[ -x "/etc/init.d/$svc" ] && /etc/init.d/$svc stop >/dev/null 2>&1
-	done
-	sleep 1
+	stop_writers
 	echo "restoring data: $clean_paths"
 	# shellcheck disable=SC2086
 	if ! tar -xzf "$f" -C / $clean_paths; then
 		echo "data restore failed; restarting stopped services" >&2
-		for svc in dockerd samba4 aria2 nlbwmon; do
-			[ -x "/etc/init.d/$svc" ] && /etc/init.d/$svc start >/dev/null 2>&1
-		done
+		start_writers
 		exit 1
 	fi
 	sync
 fi
 
 if [ "$do_config" = "1" ]; then
-	sysupgrade -r "$f" || { echo "config restore failed"; exit 1; }
+	if [ -n "$clean_paths" ]; then
+		# sysupgrade -r extracts the whole archive. Build a config-only archive
+		# so a mixed backup cannot silently restore /opt, Docker or IPTV data.
+		config_list="$tmp.config.list"
+		awk -v data="$clean_paths" '
+			BEGIN { n = split(data, paths, " ") }
+			{
+				skip = 0
+				for (i = 1; i <= n; i++) {
+					if (paths[i] != "" && ($0 == paths[i] || index($0, paths[i] "/") == 1)) {
+						skip = 1
+						break
+					}
+				}
+				if (!skip) print
+			}' "$tmp" >"$config_list"
+		grep -qx 'etc/config/network' "$config_list" || {
+			echo "config-only archive would be empty"
+			[ "$do_data" != "1" ] || start_writers
+			exit 1; }
+		stage_dir=$(mktemp -d) || {
+			[ "$do_data" != "1" ] || start_writers
+			exit 1; }
+		tar -xzf "$f" -C "$stage_dir" --verbatim-files-from --no-recursion -T "$config_list" || {
+			echo "failed to stage config files"
+			[ "$do_data" != "1" ] || start_writers
+			exit 1; }
+		config_archive=$(mktemp /tmp/router-restore-config.XXXXXX.tar.gz) || {
+			[ "$do_data" != "1" ] || start_writers
+			exit 1; }
+		tar -czf "$config_archive" -C "$stage_dir" --verbatim-files-from --no-recursion -T "$config_list" || {
+			echo "failed to build config-only archive"
+			[ "$do_data" != "1" ] || start_writers
+			exit 1; }
+		restore_archive="$config_archive"
+	else
+		restore_archive="$f"
+	fi
+	sysupgrade -r "$restore_archive" || {
+		echo "config restore failed"
+		[ "$do_data" != "1" ] || start_writers
+		exit 1
+	}
 fi
 
 if [ "$do_packages" = "1" ]; then
@@ -211,15 +282,18 @@ if [ "$do_packages" = "1" ]; then
 		fi
 	done < "$list"
 	echo "package restore finished; failed packages=$fail"
+	if [ "$fail" -ne 0 ]; then
+		[ "$do_data" != "1" ] || start_writers
+		echo "package restore failed; refusing to reboot" >&2
+		exit 1
+	fi
 fi
 
 if [ "$do_config" != "1" ]; then
 	# Data-only restore: bring the writers back and stay up. A reboot is only
 	# needed when the system configuration was replaced (--full / default).
 	if [ "$do_data" = "1" ]; then
-		for svc in dockerd samba4 aria2 nlbwmon; do
-			[ -x "/etc/init.d/$svc" ] && /etc/init.d/$svc start >/dev/null 2>&1
-		done
+		start_writers
 		echo "data restored: $clean_paths (services restarted, no reboot)"
 	fi
 	exit 0

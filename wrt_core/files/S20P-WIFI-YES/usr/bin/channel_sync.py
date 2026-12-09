@@ -130,27 +130,37 @@ def parse_m3u(path):
 
 
 def load_playlist():
-    """返回 (header, [(name, url, full_extinf_line)])"""
+    """返回 (header, [(name, url, entry_block)])，保留每条频道的完整标签块。"""
     lines = open(PLAYLIST, encoding='utf-8').read().split('\n')
     header = lines[0] if lines and lines[0].startswith('#EXTM3U') else '#EXTM3U'
     items = []
     for i, l in enumerate(lines):
-        if l.startswith('#EXTINF'):
-            j = i + 1
-            while j < len(lines) and not lines[j].strip():
+        if not l.startswith('#EXTINF'):
+            continue
+        block = [l]
+        url = ''
+        j = i + 1
+        while j < len(lines):
+            line = lines[j]
+            if line.startswith('#EXTINF'):
+                break
+            block.append(line)
+            if line.strip() and not line.lstrip().startswith('#'):
+                url = line.strip()
                 j += 1
-            url = lines[j].strip() if j < len(lines) else ''
-            items.append((l.rsplit(',', 1)[-1].strip(), url, l))
+                break
+            j += 1
+        items.append((l.rsplit(',', 1)[-1].strip(), url, '\n'.join(block)))
     return header, items
 
 
 def save_playlist(header, items):
     out = [header]
-    for name, url, line in items:
-        # 用当前 name/url 重写 EXTINF 尾名，保留其余属性
-        base = line.rsplit(',', 1)[0]
-        out.append(base + ',' + name)
-        out.append(url)
+    for name, url, block in items:
+        lines = block.split('\n')
+        # entry_block 最后一行是 URL；保留 EXTINF、EXTVLCOPT、KODIPROP 等标签。
+        lines[-1] = url
+        out.extend(lines)
     tmp = PLAYLIST + '.sync.new'
     with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(out) + '\n')

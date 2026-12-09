@@ -608,8 +608,7 @@ DOCKER_STACK_PATCHES_ENABLED="$DOCKER_STACK_PATCHES_ENABLED" \
 
 # 写入本次发布的版本/构建时间/git commit（供 LuCI 和 s20p-version 使用）。
 if [[ -x "$BASE_PATH/tools/stamp-release.sh" ]]; then
-    S20P_VERSION="${S20P_VERSION:-v1.1.0}" "$BASE_PATH/tools/stamp-release.sh" "$Dev" || \
-        echo "警告：stamp-release.sh 执行失败，继续使用原版本信息" >&2
+    S20P_VERSION="${S20P_VERSION:-v1.1.0}" "$BASE_PATH/tools/stamp-release.sh" "$Dev"
 fi
 
 # FastNet 预编译二进制：仓库不提交 12MB 二进制，构建时下载并按 SHA256 校验。
@@ -621,25 +620,35 @@ prepare_fastnet_binary() {
     local sha="7201986d9b01b83ba6eb3fd0080916caf31a01fb26a0fcc216c53a6e6297b8ba"
     local cache_dir="$REPO_ROOT/.cache/fastnet"
     local archive="$cache_dir/$tarball"
+    local tmp_archive="$archive.tmp.$$"
     local tmpdir
 
     mkdir -p "$cache_dir"
+    exec 9>"$cache_dir/.lock"
+    flock 9
     if [[ ! -f "$archive" ]] || ! printf '%s  %s\n' "$sha" "$archive" | sha256sum -c - >/dev/null 2>&1; then
-        \rm -f "$archive"
-        if ! curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 -o "$archive" "$url"; then
+        \rm -f "$tmp_archive"
+        if ! curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o "$tmp_archive" "$url"; then
+            \rm -f "$tmp_archive"
             echo "错误：FastNet 二进制下载失败：$url" >&2
             return 1
         fi
-    fi
-    if ! printf '%s  %s\n' "$sha" "$archive" | sha256sum -c - >/dev/null 2>&1; then
-        echo "错误：FastNet 二进制 SHA256 校验失败：$archive" >&2
-        return 1
+        if ! printf '%s  %s\n' "$sha" "$tmp_archive" | sha256sum -c - >/dev/null 2>&1; then
+            \rm -f "$tmp_archive"
+            echo "错误：FastNet 二进制 SHA256 校验失败：$url" >&2
+            return 1
+        fi
+        mv -f "$tmp_archive" "$archive"
     fi
 
-    tmpdir=$(mktemp -d)
-    tar -xzf "$archive" -C "$tmpdir"
-    install -d "$files_dir/usr/sbin"
-    install -m 0755 "$tmpdir/fastnet-binary-${ver}/FastNet.aarch64" "$files_dir/usr/sbin/FastNet"
+    tmpdir=$(mktemp -d) || return 1
+    if ! tar -xzf "$archive" -C "$tmpdir" || \
+       ! install -d "$files_dir/usr/sbin" || \
+       ! install -m 0755 "$tmpdir/fastnet-binary-${ver}/FastNet.aarch64" "$files_dir/usr/sbin/FastNet"; then
+        \rm -rf "$tmpdir"
+        echo "错误：FastNet 二进制解包或安装失败" >&2
+        return 1
+    fi
     \rm -rf "$tmpdir"
     echo "已加入 FastNet 预编译二进制: usr/sbin/FastNet (${ver})"
 }
@@ -669,6 +678,12 @@ verify_theme_config
 verify_apk_config
 verify_daed_config .config "$DAED_PACKAGES_ENABLED"
 verify_honk_config .config "$HONK_PACKAGES_ENABLED"
+if [[ "$Dev" == "S20P-WIFI-YES" ]]; then
+    grep -qxF 'CONFIG_PACKAGE_app-meta-fastnet=y' .config || {
+        echo "错误：make defconfig 丢失了 app-meta-fastnet" >&2
+        exit 1
+    }
+fi
 
 if [[ $Build_Mod == "debug" ]]; then
     exit 0
@@ -702,6 +717,14 @@ if [[ ${GITHUB_ACTIONS:-} == "true" ]]; then
 fi
 find "$TARGET_DIR" -type f \( -name "*.bin" -o -name "*.manifest" -o -name "*efi.img.gz" -o -name "*combined.img.gz" -o -name "*.itb" -o -name "*.fip" -o -name "*.ubi" -o -name "*rootfs.tar.gz" \) -exec "$firmware_collect_command" -f {} "$FIRMWARE_DIR/" \;
 \rm -f "$BASE_PATH/../firmware/Packages.manifest" 2>/dev/null
+if ! find "$FIRMWARE_DIR" -maxdepth 1 -type f -name '*supergateway_s20p*sysupgrade*.bin' -print -quit | grep -q .; then
+    echo "错误：构建完成但未找到 S20P sysupgrade 镜像" >&2
+    exit 1
+fi
+if ! find "$FIRMWARE_DIR" -maxdepth 1 -type f -name '*.manifest' -print -quit | grep -q .; then
+    echo "错误：构建完成但未找到固件 manifest" >&2
+    exit 1
+fi
 
 if [[ -d action_build ]]; then
     make clean

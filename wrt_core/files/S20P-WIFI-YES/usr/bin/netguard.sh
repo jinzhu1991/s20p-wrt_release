@@ -57,7 +57,7 @@ DDNS_ENABLED=$(uci -q show ddns 2>/dev/null | grep -c "enabled='1'")
 if [ "$DDNS_ENABLED" -gt 0 ]; then
     DDNS_N=$(pgrep -f "[d]ynamic_dns_updater" 2>/dev/null | wc -l)
     [ -z "$DDNS_N" ] && DDNS_N=0
-    if [ "$DDNS_N" -lt 2 ]; then
+    if [ "$DDNS_N" -lt "$DDNS_ENABLED" ]; then
         DDF=$((DDF+1))
         if [ "$DDF" -ge 2 ] && [ "$DDRST" -lt 3 ]; then
             log "DDNS updater 存活数=$DDNS_N(<2) 连续 ${DDF} 次, restart ddns (#$((DDRST+1)))"
@@ -127,9 +127,9 @@ fi
 # ---- WAN IP / IPv6 变化 -> 触发 DDNS ----
 WANIP=$(ip -4 addr show pppoe-wan 2>/dev/null | awk '/inet /{print $2; exit}')
 WAN6=$(ip -6 addr show pppoe-wan scope global 2>/dev/null | awk '/inet6/{print $2; exit}')
-if [ -n "$WANIP" ]; then
+if [ -n "$WANIP" ] || [ -n "$WAN6" ]; then
     if [ "$WANIP" != "$LASTWAN" ] || [ "$WAN6" != "$LASTWAN6" ]; then
-        if [ -n "$LASTWAN" ]; then
+        if [ -n "$LASTWAN" ] || [ -n "$LASTWAN6" ]; then
             log "WAN IP changed: ${LASTWAN:-?} -> $WANIP / ${LASTWAN6:-?} -> $WAN6, 触发 DDNS"
             /usr/bin/notify.sh WARN WANIP "WAN IP 变化：${LASTWAN:-?} -> $WANIP，已触发 DDNS"
             /etc/init.d/ddns restart >/dev/null 2>&1
@@ -216,6 +216,11 @@ fi
 # ---- 动作判定 ----
 if [ "$STOPPED" -eq 1 ]; then
     RETRY=$((RETRY+1))
+    if [ "$PFAIL" -ge 6 ]; then
+        log "ALERT fail-open 已持续 6 轮（约 30 分钟），需人工介入检查订阅/节点"
+        /usr/bin/notify.sh CRIT FAILOPEN_LONG "ALERT：fail-open 已持续约 30 分钟，需人工介入"
+        PFAIL=0
+    fi
     if [ "$RETRY" -ge 30 ]; then
         log "ACTION try start openclash (fail-open 恢复尝试)"
         /usr/bin/notify.sh INFO CLASHRECOVER "尝试恢复 OpenClash（fail-open 后重试）"
@@ -246,12 +251,6 @@ else
         STOPPED=1; RETRY=0; PFAIL=0; CLASHF=0; CRST=0
         NEXTP=$((T+PROBE_IV))
     fi
-    if [ "$PFAIL" -ge 6 ] && [ "$STOPPED" -eq 1 ]; then
-        log "ALERT fail-open 已持续 6 轮（约 30 分钟），需人工介入检查订阅/节点"
-        /usr/bin/notify.sh CRIT FAILOPEN_LONG "ALERT：fail-open 已持续约 30 分钟，需人工介入"
-        PFAIL=0
-    fi
-
     if [ "$CLASHF" -ge 2 ]; then
         if [ "$CRST" -lt 3 ]; then
             log "ACTION openclash restart (第 $((CRST+1)) 次)"
@@ -294,7 +293,14 @@ if [ "$T" -ge "${NEXTS:-0}" ]; then
     SMARTCTL=/usr/sbin/smartctl
     # 基线必须持久化：/tmp 重启即清空，若坏块数 >0 会在每次开机误报 CRIT
     SSD_BASE="$LOGDIR/.ssd_smart"
-    [ -f "$SSD_BASE" ] && . "$SSD_BASE"
+    REALLOC_LAST=0
+    CRC_LAST=0
+    if [ -f "$SSD_BASE" ]; then
+        value=$(sed -n 's/^REALLOC_LAST=//p' "$SSD_BASE" 2>/dev/null | head -1)
+        case "$value" in ''|*[!0-9]*) ;; *) REALLOC_LAST=$value ;; esac
+        value=$(sed -n 's/^CRC_LAST=//p' "$SSD_BASE" 2>/dev/null | head -1)
+        case "$value" in ''|*[!0-9]*) ;; *) CRC_LAST=$value ;; esac
+    fi
     PART=$(awk '$2=="/mnt/sd"||$2=="/mnt/sda1"{print $1; exit}' /proc/mounts 2>/dev/null)
     if [ -x "$SMARTCTL" ] && [ -n "$PART" ] && [ -b "$PART" ]; then
         DISK="/dev/$(basename "$(readlink -f "/sys/class/block/$(basename "$PART")/..")" 2>/dev/null)"
@@ -319,8 +325,9 @@ if [ "$T" -ge "${NEXTS:-0}" ]; then
                 /usr/bin/notify.sh WARN SSDCRC "SSD 链路 CRC 错误增加：$CRC_LAST -> $S_CRC（检查 USB 线/接口）"
             fi
             REALLOC_LAST=$S_REALLOC; CRC_LAST=$S_CRC
-            echo "REALLOC_LAST=$REALLOC_LAST" > "$SSD_BASE" 2>/dev/null
-            echo "CRC_LAST=$CRC_LAST" >> "$SSD_BASE" 2>/dev/null
+            ssd_tmp="$SSD_BASE.tmp.$$"
+            ( umask 077; printf 'REALLOC_LAST=%s\nCRC_LAST=%s\n' "$REALLOC_LAST" "$CRC_LAST" > "$ssd_tmp" ) && \
+                mv -f "$ssd_tmp" "$SSD_BASE" 2>/dev/null || rm -f "$ssd_tmp" 2>/dev/null
         else
             log "SSD SMART 读取失败（$DISK）"
         fi

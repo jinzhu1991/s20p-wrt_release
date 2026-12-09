@@ -16,20 +16,22 @@ OUT_KEY="/etc/nginx/luci-public.key"
 mkdir -p /etc/nginx
 
 if [ -s "$SRC_CERT" ] && [ -s "$SRC_KEY" ]; then
-	cp -f "$SRC_CERT" "$OUT_CERT"
-	cp -f "$SRC_KEY" "$OUT_KEY"
-	chmod 644 "$OUT_CERT"
-	chmod 600 "$OUT_KEY"
+	cp -f "$SRC_CERT" "$OUT_CERT" || exit 1
+	cp -f "$SRC_KEY" "$OUT_KEY" || exit 1
+	chmod 644 "$OUT_CERT" || exit 1
+	chmod 600 "$OUT_KEY" || exit 1
 	exit 0
 fi
 
 if [ ! -s "$OUT_CERT" ] || [ ! -s "$OUT_KEY" ]; then
 	openssl req -x509 -newkey rsa:2048 -nodes -days 397 \
 		-subj "/CN=$DOMAIN" \
-		-keyout "$OUT_KEY" -out "$OUT_CERT" >/dev/null 2>&1
-	chmod 644 "$OUT_CERT"
-	chmod 600 "$OUT_KEY"
+		-addext "subjectAltName=DNS:$DOMAIN" \
+		-keyout "$OUT_KEY" -out "$OUT_CERT" >/dev/null 2>&1 || exit 1
+	chmod 644 "$OUT_CERT" || exit 1
+	chmod 600 "$OUT_KEY" || exit 1
 	logger -t luci-public "Generated temporary self-signed certificate for $DOMAIN"
 fi
 
+openssl x509 -in "$OUT_CERT" -noout -checkend 0 >/dev/null 2>&1 || exit 1
 exit 0

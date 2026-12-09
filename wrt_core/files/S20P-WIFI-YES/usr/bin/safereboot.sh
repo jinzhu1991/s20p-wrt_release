@@ -24,20 +24,29 @@ fi
 sync; sync
 
 # 2) 停掉会持续写盘的服务，避免 umount 时 busy
-for svc in openclash aria2 samba4; do
+for svc in openclash aria2 samba4 dockerd ysp-live; do
     [ -x "/etc/init.d/$svc" ] && /etc/init.d/"$svc" stop >/dev/null 2>&1
 done
 sleep 2
 
-# 3) 卸载外置盘（正常卸载；失败则 lazy 卸载，避免卡住重启）
+# 3) 卸载外置盘；无法干净卸载时放弃重启，避免 lazy unmount 后仍有写入者。
+umount_failed=0
 for mnt in /mnt/sd /mnt/sda1; do
     mountpoint -q "$mnt" 2>/dev/null || continue
     if umount "$mnt" 2>/dev/null; then
         log "umount $mnt OK"
     else
-        umount -l "$mnt" 2>/dev/null && log "umount -l $mnt (lazy)" || log "!! umount $mnt FAILED"
+        log "!! umount $mnt FAILED; aborting reboot"
+        umount_failed=1
     fi
 done
+if [ "$umount_failed" -ne 0 ]; then
+    for svc in openclash aria2 samba4 dockerd ysp-live; do
+        [ -x "/etc/init.d/$svc" ] && /etc/init.d/"$svc" start >/dev/null 2>&1
+    done
+    log "SAFE REBOOT aborted: external storage is still busy"
+    exit 1
+fi
 
 sync
 log "SAFE REBOOT: calling reboot"

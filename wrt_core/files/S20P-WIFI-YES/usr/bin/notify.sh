@@ -277,6 +277,9 @@ if post_one "$LINE"; then
 else
 	echo "$TS [NOTIFY-FAIL] webhook=$CODE format=$FMT tag=$TAG resp=$RESP queued" >>"$D/notify.log"
 	enqueue_one "$LINE"
-	[ "${1:-}" = "--test" ] && echo "notify test failed: HTTP $CODE format=$FMT" >&2
+	if [ "${1:-}" = "--test" ]; then
+		echo "notify test failed: HTTP $CODE format=$FMT" >&2
+		exit 1
+	fi
 fi
 exit 0

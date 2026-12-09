@@ -63,8 +63,10 @@ run_named() {
 
 	script="$SCRIPTS/$name.sh"
 	if [ ! -s "$script" ]; then
-		uci -q get "$CONFIG.$section.content" > "$script" 2>/dev/null || : > "$script"
-		chmod 755 "$script"
+		script_tmp="$script.tmp.$$"
+		uci -q get "$CONFIG.$section.content" > "$script_tmp" 2>/dev/null || : > "$script_tmp"
+		chmod 755 "$script_tmp"
+		mv -f "$script_tmp" "$script"
 	fi
 	[ -s "$script" ] || { log_msg "$name: empty script"; return 0; }
 
@@ -82,7 +84,7 @@ run_named() {
 
 	{
 		echo "===== $(date '+%F %T') trigger=$trigger ====="
-		timeout "$timeout" /bin/sh "$script" "$trigger" "$@" 2>&1
+		timeout "$timeout" /bin/sh "$script" "$trigger" "$@" 9>&- 2>&1
 		rc=$?
 		echo "===== $(date '+%F %T') exit=$rc ====="
 	} >> "$logfile" 2>&1
@@ -99,8 +101,10 @@ _write_one() {
 	config_get name "$section" name "$section"
 	valid_name "$name" || { log_msg "skip invalid script name: $name"; return 0; }
 
-	uci -q get "$CONFIG.$section.content" > "$SCRIPTS/$name.sh" 2>/dev/null || : > "$SCRIPTS/$name.sh"
-	chmod 755 "$SCRIPTS/$name.sh"
+	script_tmp="$SCRIPTS/$name.sh.tmp.$$"
+	uci -q get "$CONFIG.$section.content" > "$script_tmp" 2>/dev/null || : > "$script_tmp"
+	chmod 755 "$script_tmp"
+	mv -f "$script_tmp" "$SCRIPTS/$name.sh"
 
 	[ "$enabled" = "1" ] || return 0
 
@@ -140,12 +144,15 @@ _trigger_one() {
 		*" $EVENT "*) ;;
 		*) return 0 ;;
 	esac
-	/usr/bin/scriptmgr run "$name" "$EVENT" "$IFACE" >/dev/null 2>&1 &
+	/usr/bin/scriptmgr run "$name" "$EVENT" "$IFACE" $EXTRA_ARGS >/dev/null 2>&1 &
 }
 
 trigger_event() {
 	EVENT="$1"
-	IFACE="$2"
+	shift
+	IFACE="${1:-}"
+	[ "$#" -eq 0 ] || shift
+	EXTRA_ARGS="$*"
 	ensure_dirs
 	config_load "$CONFIG"
 	config_foreach _trigger_one script

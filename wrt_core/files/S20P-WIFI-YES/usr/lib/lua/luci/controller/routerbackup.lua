@@ -16,6 +16,14 @@ local function trim(s)
 	return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+local function valid_abs_path(path)
+	if type(path) ~= "string" or path:sub(1, 1) ~= "/" then return false end
+	if path:find("..", 1, true) or path:find("//", 1, true) then return false end
+	if path:find("/%./") or path:match("/%.$") then return false end
+	if path:find("[^A-Za-z0-9._/-]") then return false end
+	return true
+end
+
 local function cron_expr(freq, hour, minute, weekday, day, cron)
 	if freq == "weekly" then
 		return minute .. " " .. hour .. " * * " .. weekday
@@ -135,7 +143,7 @@ function action_index()
 		for line in (http.formvalue("include_paths") or ""):gmatch("[^\r\n]+") do
 			line = trim(line)
 			if line ~= "" then
-				if line:sub(1, 1) ~= "/" or line:find("..", 1, true) then
+				if not valid_abs_path(line) then
 					bad_path = line
 				else
 					include_paths[#include_paths + 1] = line
@@ -145,8 +153,8 @@ function action_index()
 
 		if not keep or keep < 1 or keep > 100 or keep % 1 ~= 0 then
 			msg = "保留份数必须是 1 到 100 的整数"
-		elseif target ~= "" and (target:sub(1, 1) ~= "/" or target:find("..", 1, true)) then
-			msg = "目标挂载点必须是绝对路径，且不能包含 .."
+		elseif target ~= "" and not valid_abs_path(target) then
+			msg = "目标挂载点必须是无空格的绝对路径，且不能包含 .、.. 或通配符"
 		elseif subdir == "" or subdir:sub(1, 1) == "/" or subdir:find("..", 1, true) or subdir:find("[^A-Za-z0-9._/-]") then
 			msg = "子目录只能包含字母、数字、点、下划线、短横线和斜线"
 		elseif freq ~= "daily" and freq ~= "weekly" and freq ~= "monthly" and freq ~= "custom" then
@@ -160,7 +168,7 @@ function action_index()
 		elseif freq == "custom" and not cron:match("^[%d%*%,/%-]+ [%d%*%,/%-]+ [%d%*%,/%-]+ [%d%*%,/%-]+ [%d%*%,/%-]+$") then
 			msg = "自定义 cron 必须是 5 段，允许数字、*、,、/、-"
 		elseif bad_path then
-			msg = "自定义路径必须是绝对路径且不能包含 ..：" .. bad_path
+			msg = "自定义路径必须是无空格的绝对路径，且不能包含 .、.. 或通配符：" .. bad_path
 		else
 			local c = uci.cursor()
 			c:set("backup", "main", "enabled", http.formvalue("enabled") == "1" and "1" or "0")

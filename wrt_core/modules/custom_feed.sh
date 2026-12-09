@@ -47,10 +47,14 @@ pin_repo_to_commit() {
 
     if git -C "$dir" fetch --depth 1 origin "$sha" >/dev/null 2>&1 &&
        git -C "$dir" checkout --detach "$sha" >/dev/null 2>&1; then
-        echo "已固定 $label -> $sha"
-    else
-        echo "警告：无法将 $label 固定到 $sha，继续使用分支 HEAD" >&2
+        current=$(git -C "$dir" rev-parse HEAD 2>/dev/null)
+        if [ "$current" = "$sha" ]; then
+            echo "已固定 $label -> $sha"
+            return 0
+        fi
     fi
+    echo "错误：无法将 $label 固定到 $sha，停止构建以避免使用未固定源码" >&2
+    return 1
 }
 
 sync_sparse_packages_to_feed_dir() {
@@ -82,7 +86,10 @@ sync_sparse_packages_to_feed_dir() {
         return 1
     fi
 
-    pin_repo_to_commit "$tmp_dir" "$repo_label"
+    if ! pin_repo_to_commit "$tmp_dir" "$repo_label"; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
 
     if ! git_retry -C "$tmp_dir" sparse-checkout set "${packages[@]}"; then
         echo "错误：配置 $repo_label 稀疏检出目录失败" >&2
@@ -134,7 +141,10 @@ sync_repo_root_package_to_feed_dir() {
         return 1
     fi
 
-    pin_repo_to_commit "$tmp_dir" "$repo_label"
+    if ! pin_repo_to_commit "$tmp_dir" "$repo_label"; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
 
     if [ ! -f "$tmp_dir/Makefile" ]; then
         echo "错误：$repo_label 仓库根目录缺少 OpenWrt 软件包 Makefile" >&2
@@ -788,11 +798,17 @@ install_custom_feed() {
         return 1
     fi
 
-    if [ -d "$BASE_PATH/custom_packages/app-meta-fastnet" ]; then
-        rm -rf "$custom_feed_dir/app-meta-fastnet"
-        cp -a "$BASE_PATH/custom_packages/app-meta-fastnet" "$custom_feed_dir/"
-        echo "已加入本地包：app-meta-fastnet"
+    if [ ! -d "$BASE_PATH/custom_packages/app-meta-fastnet" ]; then
+        echo "错误：缺少必需本地包 app-meta-fastnet" >&2
+        rm -rf "$custom_feed_dir"
+        return 1
     fi
+    rm -rf "$custom_feed_dir/app-meta-fastnet"
+    cp -a "$BASE_PATH/custom_packages/app-meta-fastnet" "$custom_feed_dir/" || {
+        rm -rf "$custom_feed_dir"
+        return 1
+    }
+    echo "已加入本地包：app-meta-fastnet"
 
     register_local_feed_source "$custom_feed_dir" "$feeds_path"
 

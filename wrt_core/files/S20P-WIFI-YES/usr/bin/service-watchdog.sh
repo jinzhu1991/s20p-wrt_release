@@ -36,6 +36,26 @@ can_restart() {
 	return 0
 }
 
+service_enabled() {
+	init="$1"
+	[ -x "/etc/init.d/$init" ] || return 1
+	case "$init" in
+		tailscale)
+			[ "$(uci -q get tailscale.settings.service_enabled)" = "0" ] && return 1
+			;;
+		ttyd)
+			[ "$(uci -q get ttyd.@ttyd[0].enable)" = "0" ] && return 1
+			;;
+		openclash)
+			[ "$(uci -q get openclash.config.enable)" = "0" ] && return 1
+			;;
+	esac
+	for link in /etc/rc.d/S*"$init"; do
+		[ -e "$link" ] && return 0
+	done
+	return 1
+}
+
 restart_service() {
 	name="$1"
 	init="$2"
@@ -63,6 +83,19 @@ check_pid() {
 	init="$3"
 	wait_s="$4"
 
+	if ! service_enabled "$init"; then
+		set_status "$name" disabled
+		log "$name disabled; not restarting"
+		[ "$DRY" = "1" ] && echo "$name: disabled"
+		return 0
+	fi
+	if [ "$name" = "openclash" ] && { [ -f /etc/.no_openclash ] || grep -q '^STOPPED=1' /tmp/netguard.state 2>/dev/null; }; then
+		set_status "$name" maintenance
+		log "$name in maintenance/fail-open state; not restarting"
+		[ "$DRY" = "1" ] && echo "$name: maintenance/fail-open"
+		return 0
+	fi
+
 	if pidof "$pattern" >/dev/null 2>&1; then
 		set_status "$name" ok
 		[ "$DRY" = "1" ] && echo "$name: ok"
@@ -85,6 +118,12 @@ check_pid() {
 }
 
 check_tailscale() {
+	if ! service_enabled tailscale; then
+		set_status tailscale disabled
+		log "tailscale disabled; not restarting"
+		[ "$DRY" = "1" ] && echo "tailscale: disabled"
+		return 0
+	fi
 	if [ "$DRY" = "1" ]; then
 		echo "tailscale: $(tailscale status --json 2>/dev/null | jsonfilter -e '@.BackendState' 2>/dev/null || echo unknown)"
 		return 0
@@ -117,27 +156,22 @@ check_tailscale() {
 }
 
 check_scriptmgr() {
-	if [ -x /usr/bin/scriptmgr ] && [ -L /etc/rc.d/S99scriptmgr ]; then
+	if ! service_enabled scriptmgr; then
+		set_status scriptmgr disabled
+		log "scriptmgr disabled; not enabling"
+		[ "$DRY" = "1" ] && echo "scriptmgr: disabled"
+		return 0
+	fi
+	if [ -x /usr/bin/scriptmgr ]; then
 		set_status scriptmgr ok
 		[ "$DRY" = "1" ] && echo "scriptmgr: ok"
 		return 0
 	fi
 	set_status scriptmgr down
-	log "scriptmgr not enabled"
-	if [ "$DRY" = "1" ]; then
-		echo "scriptmgr: down (dry-run)"
-		return 1
-	fi
-	notify WARN "scriptmgr not enabled; enabling"
-	/etc/init.d/scriptmgr enable >/dev/null 2>&1
-	/etc/init.d/scriptmgr reload >/dev/null 2>&1
-	if [ -L /etc/rc.d/S99scriptmgr ]; then
-		set_status scriptmgr ok
-		log "scriptmgr enabled"
-		notify INFO "scriptmgr enabled"
-	else
-		notify CRIT "scriptmgr still disabled"
-	fi
+	log "scriptmgr enabled but binary missing"
+	[ "$DRY" = "1" ] && echo "scriptmgr: missing"
+	[ "$DRY" = "1" ] || notify CRIT "scriptmgr enabled but binary missing"
+	return 1
 }
 
 check_wol() {

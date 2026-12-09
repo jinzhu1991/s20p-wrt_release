@@ -550,7 +550,7 @@ _docker_stack_patch_process_config_nftables() {
         sed -i '/^[[:space:]]*json_add_string "log-level" "${log_level}"$/a\	json_add_string "firewall-backend" "${firewall_backend}"' "$dockerd_init"
     fi
 
-    if ! grep -Fq 'BLOCKING_RULE_ERROR=0' "$dockerd_init"; then
+    if ! grep -Fq 'config_foreach iptables_add_blocking_rule firewall "${firewall_backend}"' "$dockerd_init"; then
         tmp_path=$(mktemp) || {
             echo "错误：创建临时文件失败" >&2
             return 1

@@ -29,24 +29,31 @@ notify() {
 rotate
 
 files=$(find "$CONF_DIR" -maxdepth 2 -type f \( -name '*.yaml' -o -name '*.yml' \) ! -path "$BACKUP_DIR/*" 2>/dev/null | sort)
-if [ -n "$files" ]; then
-	hash=$(
-		{
-			for f in $files; do sha256sum "$f" 2>/dev/null; done
-			sha256sum /etc/config/openclash 2>/dev/null
-		} | sha256sum | awk '{print $1}'
-	)
-	prev=$(cat "$STATE/config.sha" 2>/dev/null)
+files_rel=$(mktemp) || exit 1
+trap 'rm -f "$files_rel"' EXIT
+: >"$files_rel"
+for f in $files; do
+	printf '%s\n' "${f#$CONF_DIR/}" >>"$files_rel"
+done
+hash=$(
+	{
+		while IFS= read -r f; do sha256sum "$CONF_DIR/$f" 2>/dev/null; done <"$files_rel"
+		sha256sum /etc/config/openclash 2>/dev/null
+	} | sha256sum | awk '{print $1}'
+)
+prev=$(cat "$STATE/config.sha" 2>/dev/null)
 
-	if [ -n "$hash" ] && [ "$hash" != "$prev" ]; then
-		ts=$(date +%Y%m%d-%H%M%S)
-		dest="$BACKUP_DIR/$ts"
-		mkdir -p "$dest"
-		tar -czf "$dest/openclash-config.tar.gz" -C "$CONF_DIR" 519-v2.yaml config 2>/dev/null || true
-		[ -f /etc/config/openclash ] && cp -f /etc/config/openclash "$dest/openclash.uci"
+if [ -n "$hash" ] && [ "$hash" != "$prev" ]; then
+	ts=$(date +%Y%m%d-%H%M%S)
+	dest="$BACKUP_DIR/$ts"
+	mkdir -p "$dest"
+	if tar -czf "$dest/openclash-config.tar.gz" -C "$CONF_DIR" --verbatim-files-from --no-recursion -T "$files_rel" 2>/dev/null && \
+	   { [ ! -f /etc/config/openclash ] || cp -f /etc/config/openclash "$dest/openclash.uci"; }; then
 		echo "$hash" > "$STATE/config.sha"
 		log "config snapshot $ts"
 		ls -1dt "$BACKUP_DIR"/* 2>/dev/null | tail -n +$((KEEP + 1)) | while read -r old; do rm -rf "$old"; done
+	else
+		log "config snapshot failed; keeping previous hash"
 	fi
 fi
 
@@ -65,6 +72,8 @@ if [ -n "$bad" ]; then
 	if [ "$prevbad" != "$badhash" ] || [ "$DRY" = "1" ]; then
 		notify CRIT "OpenClash fatal error: $bad"
 	fi
+else
+	rm -f "$STATE/bad.sha"
 fi
 
 if ! pidof clash >/dev/null 2>&1; then

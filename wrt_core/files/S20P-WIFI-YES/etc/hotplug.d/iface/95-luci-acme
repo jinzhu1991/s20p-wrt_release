@@ -1,7 +1,6 @@
 #!/bin/sh
 [ "$ACTION" = "ifup" ] || exit 0
 [ "$INTERFACE" = "wan" ] || exit 0
-[ -s /etc/nginx/luci-public.crt ] || exit 0
 
 if ! openssl x509 -in /etc/nginx/luci-public.crt -noout -issuer 2>/dev/null | grep -q "Let's Encrypt"; then
 	logger -t luci-public "triggering ACME issuance for public LuCI"

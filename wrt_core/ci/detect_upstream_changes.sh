@@ -85,6 +85,9 @@ for model in "${MODELS[@]}"; do
         build.sh
         wrt_core/update.sh
         wrt_core/pre_clone_action.sh
+        wrt_core/feeds.lock
+        wrt_core/custom_feed.lock
+        wrt_core/tools/stamp-release.sh
         .github/workflows/release_wrt.yml
     )
     legacy_hash_files=(
@@ -117,6 +120,11 @@ for model in "${MODELS[@]}"; do
         hash_files+=("$patch_file")
         legacy_hash_files+=("$patch_file")
     done < <(find wrt_core/patches -type f -print | sort)
+
+    while IFS= read -r package_file; do
+        hash_files+=("$package_file")
+        legacy_hash_files+=("$package_file")
+    done < <(find wrt_core/custom_packages -type f -print | sort)
 
     # QuickStart cards, LuCI views, init scripts and uci-defaults live in the
     # machine overlay; changes there must invalidate the Upstream Watch cache.

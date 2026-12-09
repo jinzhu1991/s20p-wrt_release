@@ -22,10 +22,16 @@ o.rmempty = false
 o.datatype = "and(minlength(1),maxlength(32))"
 o.description = "只能使用字母、数字、下划线、短横线；用于生成 /etc/scripts/<名称>.sh，名称不要重复"
 o.validate = function(self, value)
-	if value and value:match("^[%w_-]+$") then
-		return value
+	if not value or not value:match("^[%w_-]+$") then
+		return nil, "名称只能包含字母、数字、下划线、短横线"
 	end
-	return nil, "名称只能包含字母、数字、下划线、短横线"
+	local cursor = require "luci.model.uci".cursor()
+	for _, section in ipairs(cursor:get_all("scriptmgr", "script") or {}) do
+		if section[".name"] ~= self.section and section.name == value then
+			return nil, "脚本名称已存在"
+		end
+	end
+	return value
 end
 
 o = s:option(Value, "schedule", "Cron 表达式")

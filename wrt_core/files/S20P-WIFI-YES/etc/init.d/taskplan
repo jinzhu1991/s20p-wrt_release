@@ -44,6 +44,7 @@ run_taskplan()
             # 格式化时间
             [ "$hour" = "0" ] && hour="0"
             [ "$minute" = "0" ] && minute="0"
+            cmd=""
             
             case "$stype" in
                 1) cmd="$minute $hour * $month $week /usr/bin/taskplanhandler reboot Scheduled_task" ;;
