@@ -1,0 +1,5 @@
+#!/bin/sh
+# First-boot setup for FastNet (preinstalled binary + LuCI/QuickStart files).
+/etc/init.d/fastnet enable
+/etc/init.d/fastnet restart >/dev/null 2>&1
+exit 0

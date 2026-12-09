@@ -1,0 +1,124 @@
+<%+header%>
+<h2 name="content">公网访问（nginx + fail2ban）</h2>
+
+<% if msg then %>
+<%
+	local bg, bd = "#eef6ff", "#2b7cff"
+	if msg_type == "error" then bg, bd = "#fff0f0", "#d33"
+	elseif msg_type == "ok" then bg, bd = "#effaf0", "#2e7d32" end
+%>
+<div class="alert-message" style="margin:10px 0;padding:8px 12px;background:<%=bg%>;border-left:4px solid <%=bd%>;white-space:pre-wrap;font-family:monospace;"><%=esc(msg)%></div>
+<% end %>
+
+<div class="cbi-section">
+	<h3>运行状态</h3>
+	<table class="table">
+		<tr><th class="th" style="width:12em;">nginx</th><td class="td"><%= nginx.running and "运行中" or "未运行" %></td></tr>
+		<tr><th class="th">8443 监听</th><td class="td"><pre style="margin:0;white-space:pre-wrap;"><%=esc(nginx.listen)%></pre></td></tr>
+		<tr><th class="th">配置测试</th><td class="td"><pre style="margin:0;white-space:pre-wrap;"><%=esc(nginx.test)%></pre></td></tr>
+	</table>
+	<div class="cbi-page-actions">
+		<form method="post" action="<%=url('admin/services/public_access')%>" style="display:inline;">
+			<input type="hidden" name="token" value="<%=token or ''%>" />
+			<button class="cbi-button cbi-button-apply" type="submit" name="action" value="nginx_test">测试 nginx 配置</button>
+			<button class="cbi-button cbi-button-apply" type="submit" name="action" value="nginx_reload">reload nginx</button>
+			<button class="cbi-button cbi-button-reset" type="submit" name="action" value="nginx_restart" onclick="return confirm('重启 nginx 会让公网 8443 短暂中断，继续？');">重启 nginx</button>
+		</form>
+	</div>
+</div>
+
+<div class="cbi-section">
+	<h3>证书</h3>
+	<h4>dynv6（Let's Encrypt，自动续期）</h4>
+	<pre style="white-space:pre-wrap;"><%=esc(dynv6_cert)%></pre>
+	<h4>f3322（自签，浏览器会提示一次）</h4>
+	<pre style="white-space:pre-wrap;"><%=esc(f3322_cert)%></pre>
+	<div class="cbi-page-actions">
+		<form method="post" action="<%=url('admin/services/public_access')%>" style="display:inline;" onsubmit="return confirm('立即检查并续期 dynv6 证书？后台执行，约 1-2 分钟。');">
+			<input type="hidden" name="token" value="<%=token or ''%>" />
+			<button class="cbi-button cbi-button-apply" type="submit" name="action" value="acme_renew">立即检查续期</button>
+		</form>
+	</div>
+</div>
+
+<div class="cbi-section">
+	<h3>fail2ban</h3>
+	<table class="table cbi-section-table">
+		<tr class="tr cbi-section-table-titles">
+			<th class="th">Jail</th>
+			<th class="th">当前失败</th>
+			<th class="th">累计失败</th>
+			<th class="th">当前封禁</th>
+			<th class="th">累计封禁</th>
+			<th class="th">封禁 IP</th>
+		</tr>
+		<% if #jails == 0 then %>
+		<tr><td colspan="6">暂无 jail（fail2ban 可能未启动）</td></tr>
+		<% end %>
+		<% for _, j in ipairs(jails) do %>
+		<tr class="tr cbi-section-table-row">
+			<td class="td"><%=esc(j.name)%></td>
+			<td class="td"><%=j.currently_failed%></td>
+			<td class="td"><%=j.total_failed%></td>
+			<td class="td"><%=j.currently_banned%></td>
+			<td class="td"><%=j.total_banned%></td>
+			<td class="td"><%=esc(table.concat(j.banned, ", "))%></td>
+		</tr>
+		<% end %>
+	</table>
+
+	<form method="post" action="<%=url('admin/services/public_access')%>" style="margin:10px 0;">
+		<input type="hidden" name="token" value="<%=token or ''%>" />
+		<select name="jail">
+			<option value="nginx-http-auth">nginx-http-auth（Basic Auth 401）</option>
+			<option value="nginx-luci">nginx-luci（LuCI 登录 403）</option>
+		</select>
+		<input type="text" name="ip" placeholder="1.2.3.4 或 2001:db8::1" style="width:18em;" />
+		<button class="cbi-button cbi-button-apply" type="submit" name="action" value="ban">封禁</button>
+		<button class="cbi-button cbi-button-reset" type="submit" name="action" value="unban">解封</button>
+		<button class="cbi-button cbi-button-apply" type="submit" name="action" value="f2b_test">测试配置</button>
+		<button class="cbi-button cbi-button-reset" type="submit" name="action" value="f2b_restart" onclick="return confirm('重启 fail2ban？');">重启 fail2ban</button>
+	</form>
+
+	<p class="cbi-value-description">策略：5 次失败/10 分钟 → 封 1 小时，重复封禁翻倍，最多 1 周；只 drop 8443，不影响 SSH/Tailscale/LAN。SSH/ttyd/OpenClash/frps 未公网，未纳入。</p>
+	<h4>fail2ban 原始状态</h4>
+	<pre style="max-height:260px;overflow:auto;white-space:pre-wrap;"><%=esc(f2b_raw)%></pre>
+	<h4>nftables 封禁表</h4>
+	<pre style="max-height:200px;overflow:auto;white-space:pre-wrap;"><%=esc(nft_rules)%></pre>
+</div>
+
+<div class="cbi-section">
+	<h3>Basic Auth</h3>
+	<p>用户名 <code>saldm-OWRT</code>；密码保存在 <code>/root/luci-public-password.txt</code>（600）。</p>
+	<form method="post" action="<%=url('admin/services/public_access')%>" onsubmit="return confirm('生成新的 Basic Auth 密码？旧密码会立即失效。');">
+		<input type="hidden" name="token" value="<%=token or ''%>" />
+		<button class="cbi-button cbi-button-reset" type="submit" name="action" value="reset_auth">重置 Basic Auth 密码</button>
+	</form>
+	<p class="cbi-value-description">重置结果会显示在上方消息区；新密码同时写入 `/root/luci-public-password.txt`。</p>
+</div>
+
+<div class="cbi-section">
+	<h3>配置文件查看 / 编辑</h3>
+	<form method="get" action="<%=url('admin/services/public_access')%>">
+		<select name="file" onchange="this.form.submit()">
+			<% for _, item in ipairs(files) do %>
+			<option value="<%=esc(item.key)%>" <% if item.key == selected then %>selected="selected"<% end %>><%=esc(item.label)%></option>
+			<% end %>
+		</select>
+		<noscript><input class="cbi-button" type="submit" value="加载" /></noscript>
+	</form>
+	<p>当前文件：<code><%=esc(file.path)%></code>（<%=file_size%> 字节）</p>
+
+	<form method="post" action="<%=url('admin/services/public_access')%>">
+		<input type="hidden" name="token" value="<%=token or ''%>" />
+		<input type="hidden" name="file" value="<%=esc(selected)%>" />
+		<input type="hidden" name="action" value="save_file" />
+		<textarea name="content" rows="30" style="width:100%;font-family:monospace;white-space:pre;tab-size:4;"><%=esc(content)%></textarea>
+		<div class="cbi-page-actions">
+			<button class="cbi-button cbi-button-save" type="submit" onclick="return confirm('保存并应用？保存前会自动备份，校验失败会自动回滚。');">保存并应用</button>
+		</div>
+	</form>
+	<p class="cbi-value-description">保存前备份到 <code>/root/luci-public-backups</code>。nginx 文件保存后会先 reload 再测试，失败自动回滚；fail2ban 文件会先 <code>fail2ban-client -t</code>，失败自动回滚。为避免泄露，<code>/etc/nginx/luci.htpasswd</code>、<code>/etc/config/acme</code> 和私钥不在编辑列表中。</p>
+</div>
+
+<%+footer%>

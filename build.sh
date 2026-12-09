@@ -612,6 +612,38 @@ if [[ -x "$BASE_PATH/tools/stamp-release.sh" ]]; then
         echo "警告：stamp-release.sh 执行失败，继续使用原版本信息" >&2
 fi
 
+# FastNet 预编译二进制：仓库不提交 12MB 二进制，构建时下载并按 SHA256 校验。
+prepare_fastnet_binary() {
+    local files_dir="$1"
+    local ver="0.8.10"
+    local tarball="fastnet-binary-${ver}.tar.gz"
+    local url="https://fw.koolcenter.com/binary/fastnet/${tarball}"
+    local sha="7201986d9b01b83ba6eb3fd0080916caf31a01fb26a0fcc216c53a6e6297b8ba"
+    local cache_dir="$REPO_ROOT/.cache/fastnet"
+    local archive="$cache_dir/$tarball"
+    local tmpdir
+
+    mkdir -p "$cache_dir"
+    if [[ ! -f "$archive" ]] || ! printf '%s  %s\n' "$sha" "$archive" | sha256sum -c - >/dev/null 2>&1; then
+        \rm -f "$archive"
+        if ! curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 -o "$archive" "$url"; then
+            echo "错误：FastNet 二进制下载失败：$url" >&2
+            return 1
+        fi
+    fi
+    if ! printf '%s  %s\n' "$sha" "$archive" | sha256sum -c - >/dev/null 2>&1; then
+        echo "错误：FastNet 二进制 SHA256 校验失败：$archive" >&2
+        return 1
+    fi
+
+    tmpdir=$(mktemp -d)
+    tar -xzf "$archive" -C "$tmpdir"
+    install -d "$files_dir/usr/sbin"
+    install -m 0755 "$tmpdir/fastnet-binary-${ver}/FastNet.aarch64" "$files_dir/usr/sbin/FastNet"
+    \rm -rf "$tmpdir"
+    echo "已加入 FastNet 预编译二进制: usr/sbin/FastNet (${ver})"
+}
+
 # 机型 files 覆盖层：wrt_core/files/<机型名>/ → 构建树 files/
 # 先清空，避免上一次构建残留的已删除文件（例如旧的 wanb/mwan3 脚本）混入镜像。
 if [[ -d "$BASE_PATH/files/$Dev" ]]; then
@@ -619,6 +651,10 @@ if [[ -d "$BASE_PATH/files/$Dev" ]]; then
     mkdir -p "$BASE_PATH/../$BUILD_DIR/files"
     cp -a "$BASE_PATH/files/$Dev/." "$BASE_PATH/../$BUILD_DIR/files/"
     echo "已注入机型 files 覆盖层: files/$Dev"
+fi
+
+if [[ "$Dev" == "S20P-WIFI-YES" ]]; then
+    prepare_fastnet_binary "$BASE_PATH/../$BUILD_DIR/files"
 fi
 
 apply_config

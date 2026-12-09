@@ -13,6 +13,7 @@
 - **刷机后自动恢复（真机已验证）**：2026-12-09 真机反馈，刷入 v1.1.0 后自动恢复设置，设备直接启动，未出现需要手工救场的情况。下一版把“刷后自动恢复 + 服务自检”列为硬性验收项：WAN/LAN、Tailscale、frps、ttyd、OpenClash、标准 WOL、scriptmgr、备份/通知。
 - **P0 守护脚本（2026-12-09 真机已验证）**：DDNS 改为变化才更新（`force_update=0`）+ `ddns-health.sh`；新增 `service-watchdog.sh`（Tailscale/frps/ttyd/OpenClash/scriptmgr/cron/标准 WOL）和 `openclash-guard.sh`（配置快照 + 致命日志通知）。见 `docs/P0_GUARDS_20261209.md`。
 - **公网 LuCI（2026-12-09 真机已验证）**：`nginx-ssl` 只监听 8443，HTTPS + Basic Auth + fail2ban；dynv6 用 Let's Encrypt DNS-01（RSA/YR2 链），f3322 用 10 年自签证书（家宽 80/443 被封、3322 无 DNS API）；两个域名都过 Basic Auth/fail2ban。见 `docs/PUBLIC_LUCI_20261209.md`。
+- **FastNet 预装 + HTTPS 嵌入（2026-12-09 真机已验证）**：FastNet 0.8.10 二进制构建时从 KoolCenter 下载并 SHA256 校验；LuCI 页面、QuickStart 卡片、8444 HTTPS 反代进 overlay。首页测速卡片不再提示“HTTPS 不能嵌入 HTTP”，dynv6 走 8444 LE 证书，f3322/LAN IP 走自签。见 `docs/PUBLIC_LUCI_20261209.md`。
 
 历史记录（v1.0.2 → v1.1.0 梳理）：
 当前真机：ImmortalWRT SNAPSHOT `r0-2800922`，内核 `6.18.60`
@@ -178,7 +179,7 @@ owrt/files/etc/hotplug.d/iface/99-wanb-mwan3-route
 ## 3. P1：建议一起做
 
 1. **taskplan status**：加 `EXTRA_COMMANDS="status"` + `EXTRA_HELP`，让 `/etc/init.d/taskplan status` 返回 `running/disabled`。
-2. **FastNet**：`fastnet`/`luci-app-fastnet` 不在当前构建，依赖 `linkease-app-entry`。要么继续 iStore/APK 安装，要么加外部 APK 源预装；不建议为了它重新启用 LinkEase 服务。
+2. **FastNet**：下一版预装。二进制 0.8.10 构建时从 KoolCenter 下载并 SHA256 校验；LuCI 页面、QuickStart 卡片、8444 HTTPS 反代进 overlay；不启用 LinkEase 服务（FastNet 直接跑 3200，8444 只做反代）。
 3. **WAN 暴露面**：保留配置升级会保留 8025/18065/3200/6881-6999/6000/41641/500；干净刷机不会自动生成。需要决定是否加一个默认 firewall uci-defaults，或只写文档。
 4. **ysp-live**：`/opt/ysp` 持久化，补 init + python3；如果 `/opt` 被清空，服务应安静退出，不 crash loop。
 5. **备份任务**：`backup.main.enabled=0`，当前只有手动备份。决定是否改为每天 03:00 自动备份到 `/opt/backup` 或 `/mnt/sd`。
@@ -218,6 +219,7 @@ find owrt/files -name '*wanb*' -o -name '*mwan3*'
 - manifest 含 `quickstart`、`quickstart-netpolicy`、`tailscale`、`nlbwmon`、`igmpproxy`、`python3`、`smartmontools`
 - rootfs 含新增脚本、`/www/iptv/iptv.m3u`、`/etc/init.d/ysp-live`
 - rootfs 含公网 LuCI：`/etc/nginx/conf.d/{00-http.conf,f3322.conf,luci-common.locations,luci-hsts.locations}`、`/usr/bin/luci-public-cert`、`/usr/bin/luci-f3322-cert`、`/usr/bin/luci-public-passwd`、`/etc/fail2ban/jail.d/luci.conf`、`/etc/uci-defaults/95-luci-public`
+- rootfs 含 FastNet：`/usr/sbin/FastNet`（构建时下载）、`/etc/init.d/fastnet`、`/etc/config/fastnet`、`/usr/lib/lua/luci/controller/fastnet.lua`、`/usr/lib/lua/luci/model/fastnet/card.lua`、`/usr/share/fastnet/quickstart/fastnet.json`、`/www/luci-static/fastnet/quickstart/*`、`/etc/nginx/conf.d/fastnet.conf`、`/etc/nginx/conf.d/fastnet-proxy.inc`
 - rootfs 不含 `99-wanb-mwan3-route`
 - `/etc/sysupgrade.conf` 含 P0-5 条目
 - `repo_flag` / 构建日志显示实际 checkout `2800922`
@@ -246,13 +248,14 @@ ysp-live   8767 监听，5 个频道可拉流（/opt/ysp 存在时）
 WAN 端口   8897 不再放行；3200/6881-6999 按需保留；公网只开 8443
 公网 LuCI  https://saldm.dynv6.net:8443 证书有效；https://saldm.f3322.net:8443 自签可继续；两者 401→200
 fail2ban   两个 jail active；错误 Basic Auth 5 次后 nftables drop 8443
+FastNet    https://192.168.100.1:8444/webui/ 200；首页测速卡片可嵌入；/api/nat 200
 ```
 
 ## 7. 需要确认
 
 1. 下一版按 **v1.0.2 稳定版**，USB 切换同步加入，默认 USB 3.0。
 2. IPTV 模板/池子按 `/opt/share/iptv` 私有持久化，脚本进固件。
-3. FastNet 继续 iStore 安装（镜像更轻，避免绑定第三方 APK 源）。
+3. FastNet 改为预装（构建时下载 0.8.10 二进制 + overlay），不再依赖 iStore。
 4. 每日 03:12 `safereboot` 保留。
 5. WAN `500/udp` IPSec 保留。
 6. 干净刷机默认 WAN 规则暂不硬编码，保留配置升级沿用现有规则；文档记录。

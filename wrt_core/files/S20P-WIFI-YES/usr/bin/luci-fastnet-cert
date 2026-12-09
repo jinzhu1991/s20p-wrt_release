@@ -1,0 +1,24 @@
+#!/bin/sh
+# Self-signed certificate for the FastNet HTTPS proxy default server (LAN IP).
+# Used when the LuCI page is opened by IP instead of the dynv6/f3322 hostname.
+
+CERT=/etc/nginx/fastnet-lan.crt
+KEY=/etc/nginx/fastnet-lan.key
+LANIP=192.168.100.1
+
+if [ -s "$CERT" ] && [ -s "$KEY" ] &&
+	openssl x509 -in "$CERT" -noout -checkend 2592000 >/dev/null 2>&1 &&
+	openssl x509 -in "$CERT" -noout -ext subjectAltName 2>/dev/null | grep -q "$LANIP"; then
+	exit 0
+fi
+
+mkdir -p /etc/nginx
+openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+	-subj "/CN=$LANIP" \
+	-addext "subjectAltName=IP:$LANIP,DNS:ImmortalWrt.lan" \
+	-keyout "$KEY" -out "$CERT" >/dev/null 2>&1 || exit 1
+
+chmod 644 "$CERT"
+chmod 600 "$KEY"
+logger -t luci-public "Generated self-signed FastNet LAN certificate for $LANIP"
+exit 0

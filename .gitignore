@@ -43,3 +43,4 @@ wrt_core/files/S20P-WIFI-YES/etc/s20p-release
 
 wrt_core/files/S20P-WIFI-YES/etc/os-release
 wrt_core/files/S20P-WIFI-YES/usr/lib/os-release
+.cache/

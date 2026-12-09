@@ -788,6 +788,12 @@ install_custom_feed() {
         return 1
     fi
 
+    if [ -d "$BASE_PATH/custom_packages/app-meta-fastnet" ]; then
+        rm -rf "$custom_feed_dir/app-meta-fastnet"
+        cp -a "$BASE_PATH/custom_packages/app-meta-fastnet" "$custom_feed_dir/"
+        echo "已加入本地包：app-meta-fastnet"
+    fi
+
     register_local_feed_source "$custom_feed_dir" "$feeds_path"
 
     echo "正在更新 $custom_feed_name 本地 feed 索引..."

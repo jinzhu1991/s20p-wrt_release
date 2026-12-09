@@ -1,0 +1,36 @@
+#!/bin/sh
+# Allow the FastNet QuickStart card to embed the HTTPS (8444) FastNet UI.
+# Upstream only accepts an http:// target and marks it as mixed content when
+# the LuCI page is https. Patch the card/chunks and bust the module cache.
+for f in /www/luci-static/fastnet/quickstart/*.js; do
+	[ -f "$f" ] || continue
+	grep -q 'invalid_direct_target' "$f" || continue
+
+	if ! grep -q 'embed?format=json&proto=' "$f"; then
+		sed -i 's|embed[?]format=json&theme=|embed?format=json\&proto=" + (location.protocol === "https:" ? "https" : "http") + "\&theme=|' "$f"
+		logger -t fastnet-card "Patched HTTPS launch request in $f"
+	fi
+
+	if ! grep -q 't.protocol !== "https:"' "$f"; then
+		sed -i 's/t\.protocol !== "http:"/(t.protocol !== "http:" \&\& t.protocol !== "https:")/' "$f"
+		sed -i 's/mixedContent: d\.protocol === "https:"/mixedContent: d.protocol === "https:" \&\& t.protocol === "http:"/' "$f"
+		logger -t fastnet-card "Patched HTTPS embed support in $f"
+	fi
+done
+
+# The card module and its chunks are imported without a build hash. Add a
+# stable query so browsers that cached the old mixed-content version refetch.
+for f in /www/luci-static/fastnet/quickstart/card.*.js; do
+	[ -f "$f" ] || continue
+	grep -q 'v=fastnet-https' "$f" && continue
+	sed -i 's|\./chunk\.\([a-z0-9]*\)\.js|./chunk.\1.js?v=fastnet-https|g' "$f"
+	logger -t fastnet-card "Busted chunk cache in $f"
+done
+
+MANIFEST=/usr/share/fastnet/quickstart/fastnet.json
+if [ -f "$MANIFEST" ] && ! grep -q 'v=fastnet-https' "$MANIFEST"; then
+	sed -i 's|"entry": "/luci-static/fastnet/quickstart/card\.\([a-z0-9]*\)\.js"|"entry": "/luci-static/fastnet/quickstart/card.\1.js?v=fastnet-https"|' "$MANIFEST"
+	logger -t fastnet-card "Busted card cache in $MANIFEST"
+fi
+
+exit 0
