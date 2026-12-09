@@ -53,8 +53,8 @@ if ! ip route show default 2>/dev/null | grep -q "dev pppoe-wan"; then
     log "跳过: 无默认路由"
     exit 0
 fi
-if ! uci -q get network.pppoe-iptv >/dev/null 2>&1; then
-    log "跳过: 未配置 pppoe-iptv"
+if ! uci -q get network.iptv >/dev/null 2>&1 && ! uci -q get network.pppoe-iptv >/dev/null 2>&1; then
+    log "跳过: 未配置 IPTV 接口"
     exit 0
 fi
 
