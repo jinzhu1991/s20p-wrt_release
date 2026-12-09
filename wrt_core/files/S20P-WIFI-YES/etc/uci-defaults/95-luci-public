@@ -57,19 +57,13 @@ fi
 /usr/bin/luci-public-cert
 
 # f3322.net cannot get a public certificate; use a long-lived self-signed one.
-rm -f /etc/nginx/conf.d/luci.locations
-if [ ! -f /etc/nginx/conf.d/00-http.conf ]; then
-	cat > /etc/nginx/conf.d/00-http.conf <<'NGINX_HTTP'
-map $http_upgrade $connection_upgrade {
-    default upgrade;
-    ''      close;
-}
-
-server_names_hash_bucket_size 64;
-NGINX_HTTP
-fi
+# Remove the abandoned 8444 FastNet proxy if upgrading from an earlier build.
+rm -f /etc/nginx/conf.d/luci.locations \
+	/etc/nginx/conf.d/fastnet.conf \
+	/etc/nginx/conf.d/fastnet-proxy.inc \
+	/usr/bin/luci-fastnet-cert
+[ -f /etc/nginx/conf.d/00-http.conf ] || printf 'server_names_hash_bucket_size 64;\n' > /etc/nginx/conf.d/00-http.conf
 /usr/bin/luci-f3322-cert
-/usr/bin/luci-fastnet-cert
 
 # Firewall rule for the public HTTPS port.
 found=0
@@ -88,6 +82,18 @@ if [ "$found" = 0 ]; then
 	uci set firewall.@rule[-1].enabled='1'
 	uci commit firewall
 fi
+
+# FastNet is proxied through 8443; close the legacy 3200 WAN rule.
+uci -q delete firewall.fastnet 2>/dev/null || true
+i=0
+while uci -q get "firewall.@rule[$i]" >/dev/null 2>&1; do
+	if [ "$(uci -q get "firewall.@rule[$i].name")" = "fastnet" ] || [ "$(uci -q get "firewall.@rule[$i].dest_port")" = "3200" ]; then
+		uci -q delete "firewall.@rule[$i]"
+		continue
+	fi
+	i=$((i+1))
+done
+uci commit firewall
 
 # Keep fail2ban out of the firewall reload hook: it must start after nginx
 # (S95 vs S80) so its log files already exist.

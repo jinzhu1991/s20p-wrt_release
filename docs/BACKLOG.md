@@ -423,15 +423,17 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 ---
 
-## B-031 FastNet 预装 + HTTPS 嵌入（2026-12-09 已实现/待构建）
+## B-031 FastNet 预装 + 8443 同源嵌入（2026-12-09 已实现/待构建）
 
 - **现象**：LuCI 是 HTTPS 8443，FastNet Web UI 是 HTTP 3200；首页测速卡片提示“当前 HTTPS 页面无法嵌入 HTTP 测速服务，请在新窗口打开 FastNet”。
 - **修复**：
-  - nginx 新增 8444/HTTPS 反代到 `127.0.0.1:3200`；dynv6 用 LE 证书，f3322 用自签，LAN IP 用自签 SAN。
-  - `luci-app-fastnet` 控制器 `action_embed` 读取 `proto=https`，返回 `https://host:8444/webui/`。
-  - QuickStart 卡片 chunk 加 `proto=`，接受 HTTPS，不再标记 mixedContent；卡片/chunk 加 `?v=fastnet-https` 缓存刷新。
+  - 不新增端口：nginx 在现有 8443 增加 `/webui/`、`/api/`、`/ping`、`/upload`、`/apps/fastnet/` 同源 location，反代到 `127.0.0.1:3200`。
+  - FastNet 改为 `127.0.0.1:3200`，删除 WAN 3200 规则；已废弃的 8444 方案和文件移除。
+  - `luci-app-fastnet` 控制器 `action_embed` 返回 `https://host:8443/webui/`。
+  - QuickStart 卡片 chunk 接受 HTTPS，不再标记 mixedContent；卡片/chunk 加 `?v=fastnet-8443` 缓存刷新。
   - CBI “Open Web UI” 链接带 `proto=`。
-- **预装**：FastNet 0.8.10 二进制构建时从 KoolCenter 下载并 SHA256 校验；LuCI/Card/init/config/8444 配置进 overlay；不启用 LinkEase 服务。
-- **文件**：`docs/PUBLIC_LUCI_20261209.md`、`build.sh`（prepare_fastnet_binary）、`etc/nginx/conf.d/fastnet.conf`、`fastnet-proxy.inc`、`usr/bin/luci-fastnet-cert`、`usr/lib/lua/luci/{controller/fastnet.lua,model/cbi/fastnet.lua,model/fastnet/card.lua,view/fastnet/status.htm}`、`usr/share/fastnet/**`、`www/luci-static/fastnet/**`、`etc/uci-defaults/{96-fastnet-https-card,99-fastnet}`。
-- **验证**：8444 `/webui/` 200、`/api/nat` 200；embed JSON `https://host:8444/webui/`；卡片 chunk 含 `proto=https`；CBI 链接含 `proto=`；真机首页卡片可嵌入（待用户刷新验证）。
-- **限制**：8444 仅 LAN/Tailscale；f3322/LAN IP 首次自签警告；公网 8443 首页的测速卡片不可嵌入（LAN-only）。
+  - FastNet 路径只允许 loopback、LAN、Tailscale/ULA；公网 8443 LuCI 正常，但 FastNet 返回 403。
+- **预装**：FastNet 0.8.10 二进制构建时从 KoolCenter 下载并 SHA256 校验；LuCI/Card/init/config/8443 location 进 overlay；不启用 LinkEase 服务。
+- **文件**：`docs/PUBLIC_LUCI_20261209.md`、`build.sh`（prepare_fastnet_binary）、`etc/nginx/conf.d/luci-common.locations`、`usr/lib/lua/luci/{controller/fastnet.lua,model/cbi/fastnet.lua,model/fastnet/card.lua,view/fastnet/status.htm}`、`usr/share/fastnet/**`、`www/luci-static/fastnet/**`、`etc/uci-defaults/{95-luci-public,96-fastnet-https-card,99-fastnet}`。
+- **验证**：Tailscale 源访问 8443 `/webui/`、`/api/nat` 均 200；公网源 LuCI 200、`/webui/` 403；8444/3200 公网不可连；embed JSON 返回 8443 同源 URL；FastNet 仅 `127.0.0.1:3200` 监听。
+- **限制**：公网登录不提供测速；f3322 复用 8443 自签证书，首次需接受警告。

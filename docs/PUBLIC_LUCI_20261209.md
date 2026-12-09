@@ -69,19 +69,21 @@ Internet
 ## FastNet 外网测速（HTTPS 嵌入）
 
 - 背景：FastNet 自带 Web UI 在 `3200/HTTP`；LuCI 在 `8443/HTTPS`，浏览器禁止 HTTPS 页面嵌入 HTTP iframe，首页卡片只能新窗口打开。
-- 方案：nginx 新增 **8444/HTTPS** 反代到 `127.0.0.1:3200`，按 SNI 复用证书：
-  - `saldm.dynv6.net` → LE `luci-public.crt`
-  - `saldm.f3322.net` → 自签 `f3322.crt`
-  - 其他 / LAN IP → 自签 `fastnet-lan.crt`（SAN `IP:192.168.100.1`）
-- 8444 仅 LAN/Tailscale 可达；WAN 未放行（fw4 默认 input REJECT）。不发送 HSTS；隐藏上游 `X-Frame-Options`，CSP `frame-ancestors 'self' https:`。
-- FastNet 使用绝对 `/api/...` 路径，所以必须独立 origin，不能简单挂到 8443 子路径。
+- 最终方案：**不新增端口**。nginx 在现有 8443 上增加同源路径：
+  - `/webui/`、`/api/`、`/ping`、`/upload` → `proxy_pass http://127.0.0.1:3200`
+  - `/apps/fastnet/` → 兼容 LinkEase 元数据入口
+  - FastNet 改为 `127.0.0.1:3200`，3200 不对 LAN/WAN 开放
+  - iframe URL 为 `https://host:8443/webui/`，与 LuCI 同源，不再弹新窗口、不再触发 mixed content
+- 访问控制：FastNet 路径只允许 loopback、`192.168.100.0/24`、Tailscale `100.64.0.0/10` 和 ULA `fc00::/7`；公网仍可登录 8443 LuCI，但 FastNet 返回 403。
+- 认证：FastNet 路径继承 8443 的 Basic Auth；nginx 转发时移除 `Authorization`，避免把 Basic Auth 密码交给 FastNet。
+- 传输：关闭 proxy buffering/cache，支持 SSE 和上传；隐藏上游 `X-Frame-Options`，保留同源 `X-Frame-Options: SAMEORIGIN`。
 - 卡片修复：
-  - `luci-app-fastnet` 控制器 `action_embed` 读取 `proto=https`（或 `X-Forwarded-Proto`），HTTPS 页面返回 `https://host:8444/webui/`。
-  - QuickStart 卡片 `chunk.1932f6b1.js`：请求加 `proto=`，接受 HTTPS URL，不再标记 mixedContent。
-  - 卡片/chunk 加 `?v=fastnet-https` 查询，避免浏览器缓存旧版本。
+  - `luci-app-fastnet` 控制器 `action_embed` 返回 `https://host:8443/webui/`。
+  - QuickStart 卡片 `chunk.1932f6b1.js` 接受 HTTPS URL，不再标记 mixedContent。
+  - 卡片/chunk 加 `?v=fastnet-8443` 查询，避免浏览器缓存旧版本（含已废弃的 8444 版本）。
   - CBI “Open Web UI” 链接走 `embed?proto=...`。
-- 预装：FastNet 0.8.10 二进制构建时从 KoolCenter 下载并 SHA256 校验；LuCI/Card/init/config/8444 配置进 overlay；`99-fastnet` 首次启动 enable/restart。
-- 8444 验证：`/webui/` 200、`/api/nat` 200、embed JSON 返回 8444、卡片 chunk 含 `proto=https`、CBI 链接含 `proto=`。
+- 预装：FastNet 0.8.10 二进制构建时从 KoolCenter 下载并 SHA256 校验；LuCI/Card/init/config/8443 location 进 overlay；`99-fastnet` 首次启动强制 loopback 并 enable/restart。
+- 验证：Tailscale 源 `100.99.99.2` 访问 `/webui/`、`/api/nat` 均 200；公网源访问 LuCI 200、`/webui/` 403；8444/3200 公网不可连；embed JSON 返回 8443 同源 URL。
 
 ## 文件
 
@@ -100,14 +102,12 @@ Internet
 - `/etc/fail2ban/jail.d/luci.conf`
 - `/etc/uci-defaults/95-luci-public`：首次启动配置 nginx/acme/防火墙/密码/证书/cron
 - `/etc/config/acme`：dynv6 DNS-01，RSA 2048，token 从 DDNS 配置读取
-- `/etc/nginx/conf.d/fastnet.conf`：8444 FastNet HTTPS 反代（dynv6/f3322/LAN IP 三套 SNI）
-- `/etc/nginx/conf.d/fastnet-proxy.inc`：FastNet 反代头、SSE/上传、CSP
-- `/usr/bin/luci-fastnet-cert`：LAN IP 自签证书
-- `/usr/lib/lua/luci/controller/fastnet.lua`：`action_embed` 支持 `proto=https` → 8444
+- `/etc/nginx/conf.d/luci-common.locations`：8443 同源 FastNet `/webui/`、`/api/`、`/ping`、`/upload` 反代（LAN/Tailscale only）
+- `/usr/lib/lua/luci/controller/fastnet.lua`：`action_embed` 返回 `https://host:8443/webui/`
 - `/usr/lib/lua/luci/model/cbi/fastnet.lua`：Open Web UI 走 embed
 - `/usr/lib/lua/luci/model/fastnet/card.lua`：QuickStart 卡片 API
 - `/usr/lib/lua/luci/view/fastnet/status.htm`：CBI 链接带 `proto=`
-- `/usr/share/fastnet/**`、`/www/luci-static/fastnet/**`：FastNet 插件/卡片（含 `?v=fastnet-https`）
+- `/usr/share/fastnet/**`、`/www/luci-static/fastnet/**`：FastNet 插件/卡片（含 `?v=fastnet-8443`）
 - `/etc/init.d/fastnet`、`/etc/config/fastnet`、`/etc/uci-defaults/99-fastnet`：FastNet 服务
 - `/etc/uci-defaults/96-fastnet-https-card`：卡片 HTTPS/缓存补丁
 
@@ -134,5 +134,5 @@ Internet
 - f3322 无法自动续期公共证书；自签 10 年，`luci-f3322-cert` 在缺失/过期前 30 天重新生成。
 - DDNSTO 仍运行，能绕过本方案的 Basic Auth/fail2ban；如要求“唯一公网入口”，需停用 DDNSTO。
 - 公网只开 8443；80/443 仍关闭。
-- FastNet 8444 仅 LAN/Tailscale；从公网 8443 打开首页时测速卡片无法嵌入（FastNet 本身是 LAN-only 测速）。
-- f3322/LAN IP 的 8444 使用自签证书，首次需接受警告；dynv6 的 8444 使用 LE 证书，无警告。
+- FastNet 同源路径仅 LAN/Tailscale；公网登录 8443 LuCI 时 `/webui/` 返回 403，不提供测速。
+- FastNet 复用 8443 证书：dynv6 为 LE；f3322 为自签，首次需接受警告。

@@ -53,16 +53,7 @@ function action_embed()
  if uci:get_first("fastnet", "fastnet", "enabled") == "0" or not host or not port or port % 1 ~= 0 or port < 1 or port > 65535 then
   http.status(503); return
  end
- local proto = http.formvalue("proto")
- if proto ~= "https" and proto ~= "http" then
-  proto = http.getenv("HTTP_X_FORWARDED_PROTO") or ((http.getenv("HTTPS") == "on" or http.getenv("HTTPS") == "1") and "https") or "http"
- end
- local url
- if proto == "https" then
-  url = "https://" .. host .. ":8444/webui/"
- else
-  url = "http://" .. host .. ":" .. tostring(port) .. "/webui/"
- end
+ local url = "https://" .. host .. ":8443/webui/"
  local query = {}
  if http.formvalue("standalone") ~= "1" then
   query[#query+1] = "embed=quickstart"
