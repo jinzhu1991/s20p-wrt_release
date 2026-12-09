@@ -3,6 +3,10 @@
 # the official tailscale package. Older /etc/config/tailscale files only carry
 # daemon options; without this migration the LuCI page shows the service as
 # disabled even while tailscaled is running, and Save & Apply would stop it.
+#
+# Runtime and security options must be recovered from the live daemon before
+# applying defaults.  In particular, a missing option is not evidence that the
+# operator disabled accept-routes, MagicDNS or Shields Up.
 [ -f /etc/config/tailscale ] || exit 0
 
 uci -q get tailscale.settings >/dev/null 2>&1 || uci set tailscale.settings=settings
@@ -17,18 +21,160 @@ ensure() {
 	uci -q get "tailscale.settings.$1" >/dev/null 2>&1 || uci set "tailscale.settings.$1=$2"
 }
 
-ensure service_enabled "$default_enabled"
+# Read the live preferences once.  jsonfilter is part of the OpenWrt base;
+# if either tool is unavailable we leave unknown runtime options unset rather
+# than replacing working daemon state with generic defaults.
+PREFS=
+if command -v tailscale >/dev/null 2>&1 && command -v jsonfilter >/dev/null 2>&1; then
+	PREFS=$(tailscale debug prefs 2>/dev/null) || PREFS=
+fi
+
+pref_value() {
+	[ -n "$PREFS" ] || return 1
+	printf '%s\n' "$PREFS" | jsonfilter -e "@.$1" 2>/dev/null
+}
+
+# uci-defaults normally runs before tailscaled on first boot.  In that case
+# recover the same preferences from the persisted state file so the settings
+# service does not later replace them with its built-in defaults.
+recover_prefs_from_state() {
+	local state_file profiles_b64 profiles_json profile_key profile_b64
+	[ -z "$PREFS" ] || return 0
+	command -v jsonfilter >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1 || return 0
+	state_file=$(uci -q get tailscale.settings.state_file 2>/dev/null) || state_file=
+	[ -n "$state_file" ] || state_file=/etc/tailscale/tailscaled.state
+	[ -f "$state_file" ] || return 0
+	profiles_b64=$(jsonfilter -i "$state_file" -e '@._profiles' 2>/dev/null) || return 0
+	[ -n "$profiles_b64" ] || return 0
+	profiles_json=$(printf '%s' "$profiles_b64" | base64 -d 2>/dev/null) || return 0
+	profile_key=$(printf '%s' "$profiles_json" | tr -d '\r\n' | \
+		sed -n 's/^[[:space:]]*{[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+	[ -n "$profile_key" ] || return 0
+	profile_b64=$(jsonfilter -i "$state_file" -e "@[\"profile-$profile_key\"]" 2>/dev/null) || return 0
+	[ -n "$profile_b64" ] || return 0
+	PREFS=$(printf '%s' "$profile_b64" | base64 -d 2>/dev/null) || PREFS=
+}
+
+recover_prefs_from_state
+
+bool_value() {
+	case "$1" in
+		true|1) printf '1\n' ;;
+		false|0) printf '0\n' ;;
+		*) return 1 ;;
+	esac
+}
+
+ensure_pref_bool() {
+	local option="$1" field="$2" fallback="$3" value normalized
+	if uci -q get "tailscale.settings.$option" >/dev/null 2>&1; then
+		return 0
+	fi
+	if value=$(pref_value "$field") && normalized=$(bool_value "$value"); then
+		uci set "tailscale.settings.$option=$normalized"
+	elif [ -n "$fallback" ]; then
+		uci set "tailscale.settings.$option=$fallback"
+	fi
+}
+
+valid_cidr() {
+	printf '%s\n' "$1" | awk -F/ '
+		NR != 1 { exit 1 }
+		NF != 2 || $2 !~ /^[0-9]+$/ || $2 < 0 || $2 > 32 { exit 1 }
+		{
+			n = split($1, octets, ".")
+			if (n != 4) exit 1
+			for (i = 1; i <= 4; i++)
+				if (octets[i] !~ /^[0-9]+$/ || octets[i] > 255) exit 1
+		}
+	'
+}
+
+# service_enabled describes whether the service should run, not merely whether
+# it happened to be running while the migration was executed.
+if ! uci -q get tailscale.settings.service_enabled >/dev/null 2>&1; then
+	want_running=$(pref_value WantRunning 2>/dev/null) || want_running=
+	if normalized=$(bool_value "$want_running"); then
+		uci set "tailscale.settings.service_enabled=$normalized"
+	else
+		uci set "tailscale.settings.service_enabled=$default_enabled"
+	fi
+fi
+
 ensure fw_mode nftables
-ensure accept_routes 0
-ensure advertise_exit_node 0
-ensure advertise_routes ''
-ensure exit_node ''
-ensure exit_node_allow_lan_access 0
-ensure ssh 0
-ensure shields_up 0
-ensure runwebclient 0
-ensure nosnat 0
-ensure dns_mode disabled
+ensure_pref_bool accept_routes RouteAll
+ensure_pref_bool advertise_exit_node AdvertiseDefaultRoute
+
+# advertise_routes is a UCI list.  Recreate it with add_list so multiple
+# prefixes remain separate values.  192.168.5.0/24 is a peer-advertised
+# (accepted) subnet, not a route behind this router, so it must never be
+# injected into this list.
+if ! uci -q get tailscale.settings.advertise_routes >/dev/null 2>&1; then
+	routes=$(pref_value 'AdvertiseRoutes[*]' 2>/dev/null) || routes=
+	for route in $routes; do
+		valid_cidr "$route" || continue
+		uci add_list "tailscale.settings.advertise_routes=$route"
+	done
+fi
+
+if ! uci -q get tailscale.settings.exit_node >/dev/null 2>&1; then
+	exit_node=$(pref_value ExitNodeIP 2>/dev/null) || exit_node=
+	[ -n "$exit_node" ] && uci set "tailscale.settings.exit_node=$exit_node"
+fi
+ensure_pref_bool exit_node_allow_lan_access ExitNodeAllowLANAccess
+ensure_pref_bool ssh RunSSH
+
+# Shields Up is fail-closed.  An existing enabled value always wins; a live
+# enabled value upgrades a stale/missing disabled value; unknown state defaults
+# to enabled so migration can never silently expose the node.
+shields_value=$(pref_value ShieldsUp 2>/dev/null) || shields_value=
+shields_current=$(uci -q get tailscale.settings.shields_up 2>/dev/null) || shields_current=
+if normalized=$(bool_value "$shields_value"); then
+	if [ "$normalized" = 1 ]; then
+		uci set tailscale.settings.shields_up=1
+	elif [ -z "$shields_current" ]; then
+		uci set tailscale.settings.shields_up=0
+	elif [ "$shields_current" != 0 ] && [ "$shields_current" != 1 ]; then
+		uci set tailscale.settings.shields_up=1
+	fi
+else
+	case "$shields_current" in
+		0|1) ;;
+		*) uci set tailscale.settings.shields_up=1 ;;
+	esac
+fi
+
+ensure_pref_bool runwebclient RunWebClient
+ensure_pref_bool nosnat NoSNAT
+
+# Preserve the effective DNS mode when it is available.  CorpDNS is the
+# tailscaled preference behind MagicDNS; the old disable_magic_dns option and
+# the settings service state file cover older installations.
+if ! uci -q get tailscale.settings.dns_mode >/dev/null 2>&1; then
+	dns_mode=
+	if [ -f /var/run/tailscale-settings/dns_mode ]; then
+		read -r dns_mode </var/run/tailscale-settings/dns_mode
+	fi
+	case "$dns_mode" in
+		disabled|magicdns|openwrt_forward) ;;
+		*)
+			dns_mode=
+			old_disable_magic_dns=$(uci -q get tailscale.settings.disable_magic_dns 2>/dev/null)
+			case "$old_disable_magic_dns" in
+				1) dns_mode=disabled ;;
+				0) dns_mode=magicdns ;;
+			esac
+			if [ -z "$dns_mode" ]; then
+				corp_dns=$(pref_value CorpDNS 2>/dev/null) || corp_dns=
+				if normalized=$(bool_value "$corp_dns"); then
+					[ "$normalized" = 1 ] && dns_mode=magicdns || dns_mode=disabled
+				fi
+			fi
+			;;
+	esac
+	[ -n "$dns_mode" ] && uci set "tailscale.settings.dns_mode=$dns_mode"
+fi
+
 ensure disable_fw_config 0
 ensure enable_relay 0
 ensure relay_server_port ''

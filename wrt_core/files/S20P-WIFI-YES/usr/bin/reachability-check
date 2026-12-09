@@ -3,38 +3,40 @@
 # Results are cached in /tmp so the home card never blocks on a slow site.
 
 LOCK=/tmp/reachability.lock
-TMP=/tmp/reachability.$$
 OUT=/tmp/reachability.json
-LIST="$TMP/sites"
 UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+TMP=
 
-mkdir "$LOCK" 2>/dev/null || exit 0
-trap 'rm -rf "$TMP" "$LOCK"' EXIT
-mkdir -p "$TMP"
+cleanup() {
+	[ -z "$TMP" ] || rm -rf "$TMP"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
-interval=300
-if [ -f /etc/config/reachability ]; then
-	interval=$(uci -q get reachability.config.interval 2>/dev/null)
-	case "$interval" in
-		''|*[!0-9]*) interval=300 ;;
-	esac
-	if [ "$interval" -lt 0 ] || [ "$interval" -gt 604800 ]; then
-		interval=300
-	elif [ "$interval" -ne 0 ] && [ "$interval" -lt 60 ]; then
-		interval=300
-	fi
+load_config() {
+	local out="$1" interval_out="$2" interval=300 id name short url
+	if [ -f /etc/config/reachability ]; then
+		interval=$(uci -q get reachability.config.interval 2>/dev/null)
+		case "$interval" in
+			''|*[!0-9]*) interval=300 ;;
+		esac
+		if [ "$interval" -lt 0 ] || [ "$interval" -gt 604800 ]; then
+			interval=300
+		elif [ "$interval" -ne 0 ] && [ "$interval" -lt 60 ]; then
+			interval=300
+		fi
 
-	for id in $(uci -q show reachability 2>/dev/null | sed -n 's/^reachability\.\([^=]*\)=site$/\1/p'); do
-		name=$(uci -q get "reachability.$id.name")
-		short=$(uci -q get "reachability.$id.short")
-		url=$(uci -q get "reachability.$id.url")
-		[ -n "$url" ] || continue
-		[ -n "$name" ] || name="$id"
-		[ -n "$short" ] || short="$name"
-		printf '%s|%s|%s|%s\n' "$id" "$name" "$short" "$url"
-	done > "$LIST"
-else
-	cat > "$LIST" <<'EOF'
+		for id in $(uci -q show reachability 2>/dev/null | sed -n 's/^reachability\.\([^=]*\)=site$/\1/p'); do
+			name=$(uci -q get "reachability.$id.name")
+			short=$(uci -q get "reachability.$id.short")
+			url=$(uci -q get "reachability.$id.url")
+			[ -n "$url" ] || continue
+			[ -n "$name" ] || name="$id"
+			[ -n "$short" ] || short="$name"
+			printf '%s|%s|%s|%s\n' "$id" "$name" "$short" "$url"
+		done
+	else
+		cat <<'EOF'
 baidu|百度|百|https://www.baidu.com
 tencent|腾讯|腾|https://www.qq.com
 aliyun|阿里云|阿|https://www.aliyun.com
@@ -46,13 +48,49 @@ github|GitHub|GH|https://github.com
 openai|OpenAI|AI|https://api.openai.com
 youtube|YouTube|YT|https://www.youtube.com
 EOF
+	fi >"$out"
+	printf '%s\n' "$interval" >"$interval_out"
+}
+
+generation_for() {
+	{
+		cat "$2"
+		cat "$1"
+	} | md5sum | awk '{print $1}'
+}
+
+case "${1:-}" in
+	--generation)
+		TMP=$(mktemp -d /tmp/reachability-generation.XXXXXX) || exit 1
+		load_config "$TMP/sites" "$TMP/interval" || exit 1
+		generation_for "$TMP/sites" "$TMP/interval"
+		exit 0
+		;;
+	'') ;;
+	*) exit 2 ;;
+esac
+
+# Older versions used an empty directory as a lock.  Recover it only when it
+# is stale; a fresh directory still prevents overlapping probes during upgrade.
+if [ -d "$LOCK" ]; then
+	now=$(date +%s)
+	mtime=$(date -r "$LOCK" +%s 2>/dev/null) || mtime=0
+	case "$mtime" in ''|*[!0-9]*) mtime=0 ;; esac
+	[ $((now - mtime)) -ge 30 ] || exit 0
+	rmdir "$LOCK" 2>/dev/null || exit 0
 fi
 
-check() {
-	local id="$1"
-	local url="$2"
-	local result code time
+# Keep the lock file in place.  flock releases automatically when a process is
+# killed, so there is no stale PID/lock file to recover after a crash.
+exec 9>"$LOCK" || exit 0
+command -v flock >/dev/null 2>&1 || exit 0
+flock -n 9 || exit 0
 
+TMP=$(mktemp -d /tmp/reachability.XXXXXX) || exit 1
+RESULTS="$TMP/results"
+
+check() {
+	local id="$1" url="$2" result code time
 	result=$(curl -A "$UA" -sS -o /dev/null --max-time 8 --connect-timeout 4 \
 		-w '%{http_code} %{time_total}' "$url" 2>/dev/null)
 	code=${result%% *}
@@ -60,27 +98,47 @@ check() {
 
 	[ -n "$code" ] || code=000
 	[ "$code" = "$result" ] && time=0
-
-	printf '%s %s\n' "$code" "$time" > "$TMP/$id"
+	printf '%s %s\n' "$code" "$time" >"$RESULTS/$id"
 }
 
-while IFS='|' read -r id name short url; do
-	[ -n "$id" ] && [ -n "$url" ] && check "$id" "$url" &
-done < "$LIST"
-wait
+attempt=0
+while [ "$attempt" -lt 3 ]; do
+	rm -rf "$RESULTS"
+	mkdir -p "$RESULTS" || exit 1
+	load_config "$TMP/sites" "$TMP/interval" || exit 1
+	read -r interval <"$TMP/interval"
+	generation=$(generation_for "$TMP/sites" "$TMP/interval")
+
+	while IFS='|' read -r id name short url; do
+		[ -n "$id" ] && [ -n "$url" ] && check "$id" "$url" &
+	done <"$TMP/sites"
+	wait
+
+	# A settings change during the probes makes this result belong to the old
+	# configuration.  Rerun immediately instead of publishing it under the new
+	# site list; the controller independently rejects stale generations.
+	load_config "$TMP/next-sites" "$TMP/next-interval" || exit 1
+	next_generation=$(generation_for "$TMP/next-sites" "$TMP/next-interval")
+	[ "$generation" = "$next_generation" ] && break
+	attempt=$((attempt + 1))
+done
+[ "$generation" = "$next_generation" ] || exit 0
+
+# Close the final race between the generation check and the atomic rename.
+load_config "$TMP/final-sites" "$TMP/final-interval" || exit 1
+[ "$generation" = "$(generation_for "$TMP/final-sites" "$TMP/final-interval")" ] || exit 0
 
 now=$(date +%s)
-tmpout="$OUT.tmp"
-
+tmpout="$TMP/result.json"
 {
-	printf '{"checkedAt":%s,"interval":%s,"sites":[' "$now" "$interval"
+	printf '{"checkedAt":%s,"interval":%s,"generation":"%s","sites":[' "$now" "$interval" "$generation"
 	first=1
 	while IFS='|' read -r id name short url; do
 		[ -n "$id" ] || continue
 
 		code=000
 		time=0
-		[ -f "$TMP/$id" ] && read code time < "$TMP/$id"
+		[ -f "$RESULTS/$id" ] && read code time <"$RESULTS/$id"
 
 		case "$code" in
 			2??|3??) status=ok ;;
@@ -95,8 +153,9 @@ tmpout="$OUT.tmp"
 		first=0
 		printf '{"id":"%s","name":"%s","short":"%s","code":"%s","latency":%s,"status":"%s"}' \
 			"$id" "$name" "$short" "$code" "$ms" "$status"
-	done < "$LIST"
+	done <"$TMP/sites"
 	printf ']}'
-} > "$tmpout"
+} >"$tmpout"
 
-mv "$tmpout" "$OUT"
+chmod 644 "$tmpout" 2>/dev/null || :
+mv -f "$tmpout" "$OUT"

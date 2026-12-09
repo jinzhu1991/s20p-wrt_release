@@ -4,6 +4,8 @@ local CACHE = "/tmp/reachability.json"
 local CHECK = "/usr/bin/reachability-check"
 local DEFAULT_INTERVAL = 300
 local MAX_SITES = 20
+local sys = require "luci.sys"
+local dispatcher = require "luci.dispatcher"
 
 local DEFAULTS = {
 	{ name = "百度", short = "百", url = "https://www.baidu.com" },
@@ -37,6 +39,35 @@ end
 
 local function trigger()
 	os.execute(CHECK .. " >/dev/null 2>&1 &")
+end
+
+local function current_generation()
+	local generation = sys.exec(CHECK .. " --generation 2>/dev/null") or ""
+	return generation:match("^%s*([%x]+)%s*$")
+end
+
+local function csrf_valid()
+	local token = luci.http.getenv("HTTP_X_CSRF_TOKEN")
+		or luci.http.getenv("HTTP_X-CSRF-TOKEN")
+		or luci.http.formvalue("token", true)
+	local expected = dispatcher.context and dispatcher.context.authtoken
+	return type(expected) == "string" and expected ~= ""
+		and type(token) == "string" and token == expected
+end
+
+local function require_post()
+	if luci.http.getenv("REQUEST_METHOD") ~= "POST" then
+		luci.http.status(405, "Method Not Allowed")
+		luci.http.header("Allow", "POST")
+		return false
+	end
+	if not csrf_valid() then
+		luci.http.status(403, "Forbidden")
+		luci.http.prepare_content("application/json")
+		luci.http.write_json({ error = "csrf" })
+		return false
+	end
+	return true
 end
 
 local function read_sites()
@@ -187,23 +218,29 @@ function summary()
 	end
 
 	local checked = raw and tonumber(raw:match('"checkedAt":(%d+)')) or 0
+	local cached_generation = raw and raw:match('"generation"%s*:%s*"([^"]+)"') or nil
+	local generation = current_generation()
+	local stale_generation = generation ~= nil and cached_generation ~= generation
 	local now = os.time()
 
 	local current_interval = interval()
-	if current_interval > 0 and (checked == 0 or now - checked > current_interval) then
+	if current_interval > 0 and (stale_generation or checked == 0 or now - checked > current_interval) then
 		trigger()
 	end
 
 	luci.http.prepare_content("application/json")
-	if raw then
+	if raw and not stale_generation then
 		luci.http.write(raw)
 	else
-		luci.http.write_json({ checkedAt = 0, interval = interval(), sites = {} })
+		luci.http.write_json({ checkedAt = 0, interval = current_interval, sites = {} })
 	end
 end
 
 function sites()
 	if luci.http.getenv("REQUEST_METHOD") == "POST" then
+		if not require_post() then
+			return
+		end
 		local sites, interval_value, error_message = parse_sites()
 		if not sites then
 			luci.http.status(400, "Bad Request")
@@ -228,8 +265,7 @@ function sites()
 end
 
 function reset()
-	if luci.http.getenv("REQUEST_METHOD") ~= "POST" then
-		luci.http.status(405, "Method Not Allowed")
+	if not require_post() then
 		return
 	end
 
@@ -242,8 +278,7 @@ function reset()
 end
 
 function refresh()
-	if luci.http.getenv("REQUEST_METHOD") ~= "POST" then
-		luci.http.status(405, "Method Not Allowed")
+	if not require_post() then
 		return
 	end
 

@@ -15,6 +15,7 @@
 #   WEBHOOK_HEADERS=...                 可选：额外请求头，用 ';' 分隔
 #   WEBHOOK_CONTENT_TYPE=...            可选：覆盖 Content-Type
 #   GAP=900 GAP_CRIT=3600 QUEUE_MAX=50
+#   QUEUE_RETRY_MAX=5 QUEUE_DEAD_MAX=50
 #
 # 本地记录: USB(/mnt/sd 或 /mnt/sda1) -> /opt/logs -> /tmp/logs
 # 失败通知进入 notify-queue，由 cron 每 10 分钟重试。
@@ -30,7 +31,16 @@ WEBHOOK_SECRET=
 GAP=900
 GAP_CRIT=3600
 QUEUE_MAX=50
+QUEUE_RETRY_MAX=5
+QUEUE_DEAD_MAX=50
 [ -f "$CONF" ] && . "$CONF"
+
+case "$QUEUE_MAX" in ''|*[!0-9]*) QUEUE_MAX=50 ;; esac
+[ "$QUEUE_MAX" -ge 1 ] && [ "$QUEUE_MAX" -le 500 ] || QUEUE_MAX=50
+case "$QUEUE_RETRY_MAX" in ''|*[!0-9]*) QUEUE_RETRY_MAX=5 ;; esac
+[ "$QUEUE_RETRY_MAX" -ge 1 ] && [ "$QUEUE_RETRY_MAX" -le 20 ] || QUEUE_RETRY_MAX=5
+case "$QUEUE_DEAD_MAX" in ''|*[!0-9]*) QUEUE_DEAD_MAX=50 ;; esac
+[ "$QUEUE_DEAD_MAX" -ge 1 ] && [ "$QUEUE_DEAD_MAX" -le 500 ] || QUEUE_DEAD_MAX=50
 
 # ---- 本地记录目录：优先外置存储，其次 /opt，最后 tmpfs ----
 D=
@@ -44,6 +54,9 @@ if [ -z "$D" ] && mountpoint -q /opt 2>/dev/null && [ -w /opt ]; then
 fi
 [ -z "$D" ] && { D=/tmp/logs; mkdir -p "$D" 2>/dev/null; }
 QUEUE_DIR="$D/notify-queue"
+DEAD_DIR="$QUEUE_DIR/dead"
+FLUSH_LOCK="$QUEUE_DIR/.flush.lock"
+DELIVERY_LOCK="$D/.notify-delivery.lock"
 mkdir -p "$QUEUE_DIR" 2>/dev/null
 
 # Cap the local log (5 MB + one rotated file) so a long-running router
@@ -154,7 +167,7 @@ build_body() {
 	esac
 }
 
-post_one() {
+post_one_locked() {
 	local msg="$1" h
 	msg=$(flatten "$msg")
 	if ! build_body "$msg"; then
@@ -192,32 +205,99 @@ post_one() {
 	esac
 }
 
+post_one() {
+	local rc
+	exec 7>"$DELIVERY_LOCK" 2>/dev/null || { CODE="lock-error"; RESP=""; return 1; }
+	if command -v flock >/dev/null 2>&1; then
+		flock 7 || { CODE="lock-error"; RESP=""; exec 7>&-; return 1; }
+	fi
+	post_one_locked "$1"
+	rc=$?
+	if command -v flock >/dev/null 2>&1; then
+		flock -u 7
+	fi
+	exec 7>&-
+	return "$rc"
+}
+
 enqueue_one() {
-	local h f count
+	local h f count tmp
 	h=$(printf '%s' "$1" | md5sum | cut -c1-12)
 	f="$QUEUE_DIR/$h.msg"
-	[ -f "$f" ] || printf '%s\n' "$1" >"$f"
+	if [ ! -f "$f" ]; then
+		tmp="$f.tmp.$$"
+		printf '%s\n' "$1" >"$tmp" && mv -f "$tmp" "$f"
+	fi
 	count=$(ls -1 "$QUEUE_DIR"/*.msg 2>/dev/null | wc -l)
 	if [ "$count" -gt "$QUEUE_MAX" ]; then
 		ls -1t "$QUEUE_DIR"/*.msg 2>/dev/null | tail -n +$((QUEUE_MAX + 1)) | while read -r old; do
-			rm -f "$old"
+			rm -f "$old" "$old.retry"
 		done
+	fi
+}
+
+prune_dead_letters() {
+	local count excess old
+	mkdir -p "$DEAD_DIR" 2>/dev/null || return 0
+	count=$(ls -1 "$DEAD_DIR"/*.msg 2>/dev/null | wc -l)
+	[ "$count" -gt "$QUEUE_DEAD_MAX" ] || return 0
+	excess=$((count - QUEUE_DEAD_MAX))
+	ls -1tr "$DEAD_DIR"/*.msg 2>/dev/null | head -n "$excess" | while read -r old; do
+		rm -f "$old" "$old.retry"
+	done
+}
+
+record_queue_failure() {
+	local f="$1" line="$2" attempts=0 tmp
+	[ -f "$f.retry" ] && read -r attempts <"$f.retry"
+	case "$attempts" in ''|*[!0-9]*) attempts=0 ;; esac
+	attempts=$((attempts + 1))
+	if [ "$attempts" -ge "$QUEUE_RETRY_MAX" ]; then
+		if mkdir -p "$DEAD_DIR" 2>/dev/null && mv -f "$f" "$DEAD_DIR/$(basename "$f")" 2>/dev/null; then
+			rm -f "$f.retry"
+			prune_dead_letters
+			echo "$TS [NOTIFY-QUEUE] dead-letter after $attempts attempts format=$FMT webhook=$CODE: $line" >>"$D/notify.log"
+		else
+			echo "$TS [NOTIFY-QUEUE] dead-letter failed format=$FMT webhook=$CODE: $line" >>"$D/notify.log"
+		fi
+	else
+		tmp="$f.retry.tmp.$$"
+		printf '%s\n' "$attempts" >"$tmp" && mv -f "$tmp" "$f.retry"
+		echo "$TS [NOTIFY-QUEUE] still failing attempt=$attempts/$QUEUE_RETRY_MAX webhook=$CODE format=$FMT resp=$RESP" >>"$D/notify.log"
 	fi
 }
 
 flush_queue() {
 	[ -n "$WEBHOOK_URL" ] || return 0
-	for f in "$QUEUE_DIR"/*.msg; do
+	local f line
+	exec 8>"$FLUSH_LOCK" 2>/dev/null || return 0
+	if command -v flock >/dev/null 2>&1; then
+		flock -n 8 || { exec 8>&-; return 0; }
+	fi
+
+	# Oldest first, but a poison message is retried and dead-lettered without
+	# preventing newer notifications from being attempted in the same pass.
+	for f in $(ls -1tr "$QUEUE_DIR"/*.msg 2>/dev/null); do
 		[ -f "$f" ] || continue
-		line=$(cat "$f")
-		if post_one "$line"; then
-			rm -f "$f"
+		line=$(cat "$f" 2>/dev/null)
+		if [ -z "$line" ]; then
+			CODE="empty-message"
+			RESP=""
+			FMT="$WEBHOOK_FORMAT"
+			record_queue_failure "$f" "$line"
+		elif post_one "$line"; then
+			rm -f "$f" "$f.retry"
 			echo "$TS [NOTIFY-QUEUE] delivered format=$FMT: $line" >>"$D/notify.log"
 		else
-			echo "$TS [NOTIFY-QUEUE] still failing webhook=$CODE format=$FMT resp=$RESP" >>"$D/notify.log"
-			break
+			record_queue_failure "$f" "$line"
 		fi
 	done
+
+	if command -v flock >/dev/null 2>&1; then
+		flock -u 8
+	fi
+	exec 8>&-
+	return 0
 }
 
 case "${1:-}" in

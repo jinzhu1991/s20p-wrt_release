@@ -11,25 +11,183 @@
 TAG=tailscale-route-guard
 NET=100.64.0.0/10
 TABLE=52
-RULE_PREF=900
+NET_PREF=900
+SUBNET_PREF=905
+RESTART_STATE=/tmp/tailscale-route-restart
+RESTART_GAP=300
+
+rule_exists() {
+	local dest="$1" max_pref="${2:-999}"
+	ip -4 rule show 2>/dev/null | awk -v dest="$dest" -v table="$TABLE" -v max_pref="$max_pref" '
+		{
+			prio = $1
+			sub(/:$/, "", prio)
+			has_dest = 0
+			has_table = 0
+			for (i = 2; i <= NF; i++) {
+				if ($i == "to" && $(i + 1) == dest) has_dest = 1
+				if ($i == "lookup" && $(i + 1) == table) has_table = 1
+			}
+			if (has_dest && has_table && (prio + 0) <= (max_pref + 0)) {
+				print prio
+				exit
+			}
+		}
+	'
+}
+
+pref_in_use() {
+	ip -4 rule show 2>/dev/null | awk -v wanted="$1" '
+		{
+			prio = $1
+			sub(/:$/, "", prio)
+			if (prio == wanted) found = 1
+			for (i = 2; i <= NF; i++)
+				if ($i == "pref" && $(i + 1) == wanted) found = 1
+		}
+		END { exit(found ? 0 : 1) }
+	'
+}
+
+add_rule() {
+	local dest="$1" start_pref="$2" pref
+	[ -n "$(rule_exists "$dest" 999)" ] && return 0
+	pref="$start_pref"
+	while [ "$pref" -le 999 ] && pref_in_use "$pref"; do
+		pref=$((pref + 1))
+	done
+	[ "$pref" -le 999 ] || return 1
+	ip -4 rule add to "$dest" lookup "$TABLE" pref "$pref" 2>/dev/null || return 1
+	logger -t "$TAG" "restored ip rule: to $dest lookup $TABLE pref $pref" || :
+	return 0
+}
+
+route_exists() {
+	ip -4 route show table "$TABLE" 2>/dev/null | awk -v dest="$1" -v dev="$2" '
+		$1 == dest {
+			for (i = 2; i <= NF; i++) {
+				if ($i == "dev" && $(i + 1) == dev && $0 !~ /linkdown/) {
+					print
+					exit
+				}
+			}
+		}
+	'
+}
+
+ensure_route() {
+	local dest="$1"
+	[ -n "$(route_exists "$dest" tailscale0)" ] && return 0
+	ip -4 route replace "$dest" dev tailscale0 table "$TABLE" 2>/dev/null || return 1
+	logger -t "$TAG" "restored route: $dest dev tailscale0 table $TABLE" || :
+	return 0
+}
+
+valid_cidr() {
+	printf '%s\n' "$1" | awk -F/ '
+		NR != 1 { exit 1 }
+		NF != 2 || $2 !~ /^[0-9]+$/ || $2 < 0 || $2 > 32 { exit 1 }
+		{
+			n = split($1, octets, ".")
+			if (n != 4) exit 1
+			for (i = 1; i <= 4; i++)
+				if (octets[i] !~ /^[0-9]+$/ || octets[i] > 255) exit 1
+		}
+	'
+}
+
+accept_routes_enabled() {
+	local prefs value
+	if command -v tailscale >/dev/null 2>&1 && command -v jsonfilter >/dev/null 2>&1; then
+		prefs=$(tailscale debug prefs 2>/dev/null) || prefs=
+		if [ -n "$prefs" ]; then
+			value=$(printf '%s\n' "$prefs" | jsonfilter -e '@.RouteAll' 2>/dev/null) || value=
+			case "$value" in
+				true|1) return 0 ;;
+				false|0) return 1 ;;
+			esac
+		fi
+	fi
+	[ "$(uci -q get tailscale.settings.accept_routes 2>/dev/null)" = 1 ]
+}
+
+peer_routes() {
+	command -v tailscale >/dev/null 2>&1 && command -v jsonfilter >/dev/null 2>&1 || return 0
+	tailscale status --json 2>/dev/null | jsonfilter -e '@.Peer.*.PrimaryRoutes[*]' 2>/dev/null || :
+}
+
+prune_stale_rules() {
+	local expected="$1" pref dest
+	ip -4 rule show 2>/dev/null | awk '
+		{
+			prio = $1
+			sub(/:$/, "", prio)
+			dest = ""
+			table = ""
+			for (i = 2; i <= NF; i++) {
+				if ($i == "to" && dest == "") dest = $(i + 1)
+				if ($i == "lookup" && table == "") table = $(i + 1)
+			}
+			if (dest != "" && table == "52") print prio "|" dest
+		}
+	' | while IFS='|' read -r pref dest; do
+		case "$pref" in ''|*[!0-9]*) continue ;; esac
+		[ "$pref" -ge 900 ] && [ "$pref" -le 999 ] || continue
+		[ "$dest" = "$NET" ] && continue
+		valid_cidr "$dest" || continue
+		printf '%s\n' "$expected" | grep -Fxq "$dest" && continue
+		[ -n "$(route_exists "$dest" tailscale0)" ] && continue
+		if ip -4 rule del to "$dest" lookup "$TABLE" pref "$pref" 2>/dev/null; then
+			logger -t "$TAG" "removed stale ip rule: to $dest lookup $TABLE pref $pref"
+		fi
+	done
+}
+
+safe_restart_tailscale() {
+	local now last=0
+	[ -x /etc/init.d/tailscale ] || return 0
+	now=$(date +%s)
+	[ -f "$RESTART_STATE" ] && read -r last <"$RESTART_STATE"
+	case "$last" in ''|*[!0-9]*) last=0 ;; esac
+	[ $((now - last)) -ge "$RESTART_GAP" ] || return 0
+	printf '%s\n' "$now" >"$RESTART_STATE"
+	logger -t "$TAG" "route repair failed; restarting tailscale safely"
+	/etc/init.d/tailscale restart >/dev/null 2>&1 || :
+}
 
 repair() {
-  ip -4 addr show dev tailscale0 2>/dev/null | grep -q 'inet ' || return 0
-  if ! ip rule show 2>/dev/null | grep -q "to $NET lookup $TABLE"; then
-    ip rule add to "$NET" table "$TABLE" pref "$RULE_PREF" 2>/dev/null \
-      && logger -t "$TAG" "restored ip rule: to $NET lookup $TABLE"
-  fi
-  if ! ip route show table "$TABLE" 2>/dev/null | grep -q "^$NET "; then
-    ip route replace "$NET" dev tailscale0 table "$TABLE" 2>/dev/null \
-      && logger -t "$TAG" "restored route: $NET dev tailscale0 table $TABLE"
-  fi
+	ip -4 addr show dev tailscale0 2>/dev/null | grep -q 'inet ' || return 0
+
+	local expected="$NET" routes route need_restart=0
+	ensure_route "$NET" || need_restart=1
+	add_rule "$NET" "$NET_PREF" || need_restart=1
+
+	# Only recreate peer subnet routes while accept-routes is enabled.  The
+	# status JSON is the source of truth for prefixes currently advertised by
+	# peers; fabricating routes from stale UCI data would leak LAN traffic.
+	if accept_routes_enabled; then
+		routes=$(peer_routes)
+		for route in $routes; do
+			valid_cidr "$route" || continue
+			case "$route" in
+				100.64.0.0/10|0.0.0.0/0) continue ;;
+			esac
+			expected="$expected
+$route"
+			ensure_route "$route" || need_restart=1
+			add_rule "$route" "$SUBNET_PREF" || need_restart=1
+		done
+	fi
+
+	prune_stale_rules "$expected"
+	[ "$need_restart" -eq 0 ] || safe_restart_tailscale
 }
 
 case "$1" in
-  --once) repair; exit 0 ;;
+	--once) repair; exit 0 ;;
 esac
 
 while :; do
-  repair
-  sleep 30
+	repair
+	sleep 30
 done
