@@ -10,7 +10,7 @@
 - Web UI 包装脚本：**64** 个
 - 根/辅助/清单文件：**16** 个
 - 死脚本/占位：**9** 个（Sh03_jbls.sh, Sh19_chinadns.sh, Sh27_speedup.sh, Sh43_cloudxns.sh, Sh45_server_chan.sh, Sh47_ssrserver.sh, Sh51_xun_lei.sh, Sh53_you_ku.sh, Sh59_trans_late.sh）
-- 适用性统计：✅ 0 / ◐ 23 / ❌ 39 / 🗑 9
+- 适用性统计：✅ 0 / ◐ 14 / ❌ 48 / 🗑 9
 
 图例：
 
@@ -24,7 +24,7 @@
 | 脚本 | 分类 | 作用/思路 | 适用 | 备注 |
 |---|---|---|---|---|
 | `Sh01_mountopt.sh` | 存储/环境 | Padavan /opt 挂载、optware 安装与升级；USB/CIFS 选择 | ❌ | OpenWrt 用 overlay + /opt，机制不同 |
-| `Sh02_kms.sh` | 系统服务 | vlmcsd KMS，给 Windows/Office 提供激活 | ◐ | 可在 OpenWrt 跑，但不是当前需求 |
+| `Sh02_kms.sh` | 系统服务 | vlmcsd KMS，给 Windows/Office 提供激活 | ❌ | 已评估，不采纳；当前无需求，keepalive 思路已由 scriptmgr 覆盖 |
 | `Sh03_jbls.sh` | 死脚本 | 开头直接 exit，注释写“失效清理” | 🗑 | 仅占位 |
 | `Sh04_mento_hust.sh` | 网络认证 | HUST 校园网 MentoHUST 认证 | ❌ | 校园网专用 |
 | `Sh05_cry_fs.sh` | 存储/加密 | CryFS 加密文件系统 | ❌ | 路由器不需要 |
@@ -46,12 +46,12 @@
 | `Sh22_tinyproxy.sh` | 代理 | tinyproxy HTTP 代理 | ❌ | 已有替代 |
 | `Sh23_vpnproxy.sh` | 代理 | VPN 代理组合 | ❌ | 已有替代 |
 | `Sh24_ssserver.sh` | 代理服务端 | Shadowsocks 服务端 | ❌ | 无需求 |
-| `Sh25_softether.sh` | 远程接入 | SoftEther VPN 服务端 | ◐ | 可作备选 VPN；已有 Tailscale |
+| `Sh25_softether.sh` | 远程接入 | SoftEther VPN 服务端 | ❌ | 已评估，不采纳；Tailscale 已覆盖 |
 | `Sh26_upd2pro.sh` | 系统维护 | optware/扩展脚本升级辅助 | ❌ | Padavan opt 专用 |
-| `Sh27_printer.sh` | USB/打印 | USB 打印机共享与固件加载 | ◐ | 有 USB 打印机时可选 |
+| `Sh27_printer.sh` | USB/打印 | USB 打印机共享与固件加载 | ❌ | 已评估，不采纳；当前无 USB 打印需求 |
 | `Sh27_speedup.sh` | 死脚本 | 失效清理占位 | 🗑 | 仅占位 |
 | `Sh28_guest_kit.sh` | 网络认证 | GuestKit 访客网络/认证 | ❌ | 场景不匹配 |
-| `Sh30_np_s.sh` | 远程接入 | NPS 内网穿透客户端/服务端 | ◐ | 已有 frps/Tailscale/DDNSTO；可选 |
+| `Sh30_np_s.sh` | 远程接入 | NPS 内网穿透客户端/服务端 | ❌ | 已评估，不采纳；frps/Tailscale/DDNSTO 已覆盖 |
 | `Sh31_orayd.sh` | 远程接入 | Oray 花生壳内网版 | ❌ | 已有 DDNSTO/Tailscale |
 | `Sh32_frp.sh` | 远程接入 | frp 客户端/服务端管理 | ◐ | 已有 frps 0.70.1；借鉴 client/status |
 | `Sh33_ngrok.sh` | 远程接入 | ngrok 隧道 | ❌ | 已有替代 |
@@ -76,7 +76,7 @@
 | `Sh54_file_manager.sh` | 存储/NAS | FileBrowser/文件管理器 | ❌ | 已有 LinkEase/iStore 文件管理 |
 | `Sh55_very_sync.sh` | 存储/NAS | Verysync/Resilio 同步 | ❌ | 重，NAS 场景 |
 | `Sh56_gofly_way.sh` | 代理 | Goflyway 代理 | ❌ | 已有 OpenClash |
-| `Sh57_virtual_here.sh` | USB/远程 | VirtualHere USB over IP | ◐ | 有 USB 加密狗/设备时可选 |
+| `Sh57_virtual_here.sh` | USB/远程 | VirtualHere USB over IP | ❌ | 已评估，不采纳；当前无 USB over IP 需求 |
 | `Sh58_tran_socks.sh` | 代理 | Transocks 透明代理 | ❌ | 已有 OpenClash |
 | `Sh59_trans_late.sh` | 死脚本 | 失效清理占位 | 🗑 | 仅占位 |
 | `Sh61_lnmp.sh` | Web/NAS | LNMP（Nginx/MySQL/PHP）与多 Web 应用 | ❌ | 太重，不适合路由器 |
@@ -85,14 +85,14 @@
 | `Sh84_v2raya.sh` | 代理 | V2RayA Web 管理面板 | ❌ | 已有 OpenClash |
 | `Sh85_mad_dy.sh` | Web/NAS | Maddy 邮件服务器 | ❌ | 路由器不适合做邮件服务器 |
 | `Sh86_go_tify.sh` | 通知 | Gotify 推送服务端/客户端 | ◐ | notify.sh 可加 Gotify 模板；服务端可选 |
-| `Sh87_cad_dy.sh` | Web/NAS | Caddy Web/反代服务器 | ◐ | 可选反代；路由器资源有限 |
-| `Sh88_ddns_go.sh` | DDNS | ddns-go 多提供商 DDNS | ◐ | 可选；当前 ddns-scripts 已够用 |
+| `Sh87_cad_dy.sh` | Web/NAS | Caddy Web/反代服务器 | ❌ | 已评估，不采纳；当前无 Web 服务需求 |
+| `Sh88_ddns_go.sh` | DDNS | ddns-go 多提供商 DDNS | ❌ | 已评估，不采纳；ddns-scripts 已覆盖 |
 | `Sh89_tailscale.sh` | 远程接入 | Tailscale 客户端管理、iptables、keepalive | ◐ | 已有官方 Tailscale 1.104.6；借鉴 keepalive/状态 |
 | `Sh90_ddns_to.sh` | 远程接入 | DDNSTO 客户端，token/路由 ID/重启 | ◐ | 已有 DDNSTO；借鉴 token/状态/重试 |
 | `Sh91_AdGuard_Home.sh` | DNS/广告 | AdGuardHome 安装/配置/启动 | ◐ | 已有包但默认未启用；按需 |
 | `Sh92_arozos.sh` | Web/NAS | ArozOS Web 桌面 | ❌ | 太重 |
-| `Sh93_zoraxy.sh` | Web/NAS | Zoraxy 反向代理 | ◐ | 可选反代；资源有限 |
-| `Sh94_netbird.sh` | 远程接入 | NetBird VPN | ◐ | Tailscale 替代；可选 |
+| `Sh93_zoraxy.sh` | Web/NAS | Zoraxy 反向代理 | ❌ | 已评估，不采纳；当前无反向代理需求 |
+| `Sh94_netbird.sh` | 远程接入 | NetBird VPN | ❌ | 已评估，不采纳；Tailscale 已覆盖 |
 | `Sh99_ss_tproxy.sh` | 代理 | Shadowsocks/透明代理框架（TPROXY/REDIRECT） | ❌ | OpenClash 已覆盖 |
 
 ## 分类统计
@@ -235,7 +235,7 @@ virtualhere
 3. **Clash 运维增强**（参考 `Sh10_clash.sh`）：配置变更前备份、启动前 `clash -t` 校验、更新/重启失败通知；OpenClash 已有大部分。
 4. **脚本模板库**（本地，不放线上）：备份、WAN 检测、WOL、服务自检、USB 通知、开机延迟任务。
 5. **通知模板**：Telegram、Gotify、微信推送（参考 `Sh50_tg_bot.sh`、`Sh86_go_tify.sh`、`Sh45_wx_send.sh`），复用现有 `notify.sh`。
-6. **可选功能**：KMS、USB 打印机、VirtualHere、NPS、NetBird、SoftEther、Zoraxy/Caddy；按需，不进默认镜像。
+6. **已评估不采纳**：KMS、USB 打印机、VirtualHere、NPS、NetBird、SoftEther、Zoraxy/Caddy、ddns-go；当前有替代或无需求，脚本主要只是 binary + keepalive/port 逻辑，没有独特实现。
 
 ### 不建议搬
 
@@ -264,12 +264,14 @@ virtualhere
 
 **P1（按需）**
 
-- scriptmgr 本地模板库；通知模板（Telegram/Gotify/微信）。
-- USB 打印机、VirtualHere、KMS。
+- scriptmgr 本地模板库。
+- 通知模板（Telegram/Gotify/微信），复用 `notify.sh`。
 
-**P2（可选）**
+**P2（已评估，不采纳）**
 
-- NPS、NetBird、SoftEther、Zoraxy/Caddy、ddns-go。
+- NPS、NetBird、SoftEther、Zoraxy/Caddy、ddns-go、KMS、USB 打印机、VirtualHere。
+- 原因：当前 frps/Tailscale/DDNSTO/OpenClash/ddns-scripts 已覆盖；这些脚本主要是下载 binary、端口/配置、keepalive，通用逻辑已由 scriptmgr/service watchdog 覆盖。
+- 唯一可留作参考：Caddy/Zoraxy 的“启动前配置校验”，当前无 Web 服务需求，不实现。
 
 ## 结论
 
