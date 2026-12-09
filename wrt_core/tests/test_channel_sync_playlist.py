@@ -38,4 +38,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'http://new.example/stream' in saved
     assert 'http://old.example/stream' not in saved
 
+    source = pathlib.Path(tmp) / 'source.m3u'
+    source.write_text(
+        '#EXTM3U\n'
+        '#EXTINF:-1 group-title="Test",Remote\n'
+        '#EXTVLCOPT:http-user-agent=TestAgent\n'
+        'http://remote.example/stream\n',
+        encoding='utf-8',
+    )
+    parsed = module.parse_m3u(str(source))
+    assert parsed == [('Remote', 'http://remote.example/stream', 'Test')]
+
 print('PASS: channel sync preserves per-entry M3U tags')

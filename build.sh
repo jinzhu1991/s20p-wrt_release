@@ -640,6 +640,8 @@ prepare_fastnet_binary() {
         fi
         mv -f "$tmp_archive" "$archive"
     fi
+    flock -u 9
+    exec 9>&-
 
     tmpdir=$(mktemp -d) || return 1
     if ! tar -xzf "$archive" -C "$tmpdir" || \

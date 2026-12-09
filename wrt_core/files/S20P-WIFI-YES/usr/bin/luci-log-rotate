@@ -15,5 +15,8 @@ for log in /var/log/nginx/luci-access.log /var/log/nginx/luci-error.log; do
 		rm -f "$tmp" 2>/dev/null
 	fi
 done
-[ "$rotated" -eq 0 ] || /etc/init.d/fail2ban reload >/dev/null 2>&1 || true
+if [ "$rotated" -ne 0 ]; then
+	/etc/init.d/nginx reload >/dev/null 2>&1 || true
+	/etc/init.d/fail2ban reload >/dev/null 2>&1 || true
+fi
 exit 0

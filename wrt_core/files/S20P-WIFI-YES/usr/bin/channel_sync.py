@@ -120,12 +120,22 @@ def parse_m3u(path):
              .read().replace('\r', '\n').split('\n') if l.strip()]
     out = []
     for i, l in enumerate(lines):
-        if l.startswith('#EXTINF'):
-            name = l.rsplit(',', 1)[-1].strip()
-            g = re.search(r'group-title="([^"]*)"', l)
-            url = lines[i + 1] if i + 1 < len(lines) else ''
-            if name and url.startswith('http'):
-                out.append((name, url, g.group(1) if g else ''))
+        if not l.startswith('#EXTINF'):
+            continue
+        name = l.rsplit(',', 1)[-1].strip()
+        g = re.search(r'group-title="([^"]*)"', l)
+        url = ''
+        j = i + 1
+        while j < len(lines):
+            candidate = lines[j].strip()
+            if candidate.startswith('#EXTINF'):
+                break
+            if candidate and not candidate.startswith('#'):
+                url = candidate
+                break
+            j += 1
+        if name and url.startswith('http'):
+            out.append((name, url, g.group(1) if g else ''))
     return out
 
 
