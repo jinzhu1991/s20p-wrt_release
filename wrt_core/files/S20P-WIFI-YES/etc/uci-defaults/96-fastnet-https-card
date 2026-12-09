@@ -19,8 +19,8 @@ done
 
 for f in /www/luci-static/fastnet/quickstart/card.*.js; do
 	[ -f "$f" ] || continue
-	grep -q 'v=fastnet-8443' "$f" && continue
-	sed -i 's|\./chunk\.\([a-z0-9]*\)\.js[^"]*|./chunk.\1.js?v=fastnet-8443|g' "$f"
+	grep -q 'v=fastnet-8443b' "$f" && continue
+	sed -i 's|\./chunk\.\([a-z0-9]*\)\.js[^"]*|./chunk.\1.js?v=fastnet-8443b|g' "$f"
 	logger -t fastnet-card "Busted chunk cache in $f"
 done
 

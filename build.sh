@@ -611,7 +611,7 @@ DOCKER_STACK_PATCHES_ENABLED="$DOCKER_STACK_PATCHES_ENABLED" \
 
 # 写入本次发布的版本/构建时间/git commit（供 LuCI 和 s20p-version 使用）。
 if [[ -x "$BASE_PATH/tools/stamp-release.sh" ]]; then
-    S20P_VERSION="${S20P_VERSION:-v1.1.1}" "$BASE_PATH/tools/stamp-release.sh" "$Dev"
+    S20P_VERSION="${S20P_VERSION:-v1.1.2}" "$BASE_PATH/tools/stamp-release.sh" "$Dev"
 fi
 
 # FastNet 预编译二进制：仓库不提交 12MB 二进制，构建时下载并按 SHA256 校验。
