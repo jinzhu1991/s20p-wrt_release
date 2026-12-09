@@ -1,0 +1,15 @@
+#!/bin/sh
+# Install the P0 guard cron entries once; idempotent.
+CRON=/etc/crontabs/root
+touch "$CRON" 2>/dev/null
+
+add_line() {
+	grep -qF "$1" "$CRON" 2>/dev/null || printf '%s\n' "$1" >> "$CRON"
+}
+
+add_line '*/5 * * * * /usr/bin/service-watchdog.sh # s20p-service-watchdog'
+add_line '*/15 * * * * /usr/bin/ddns-health.sh # s20p-ddns-health'
+add_line '*/10 * * * * /usr/bin/openclash-guard.sh # s20p-openclash-guard'
+
+/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1
+exit 0

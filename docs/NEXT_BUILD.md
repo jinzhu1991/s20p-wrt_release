@@ -11,6 +11,7 @@
 - **新增 scriptmgr**：`服务 → 脚本与触发器`，支持持久化脚本、Cron、开机/WAN/LAN/USB/按键触发器、独立日志、超时和并发锁。见 `docs/SCRIPT_CRON_TRIGGERS.md`。
 - 相关文件：`wrt_core/files/S20P-WIFI-YES/{usr/bin/scriptmgr,etc/init.d/scriptmgr,etc/hotplug.d/...,usr/lib/lua/luci/...}`；`sysupgrade.conf` 增加 `/etc/config/scriptmgr`、`/etc/scripts`。
 - **刷机后自动恢复（真机已验证）**：2026-12-09 真机反馈，刷入 v1.1.0 后自动恢复设置，设备直接启动，未出现需要手工救场的情况。下一版把“刷后自动恢复 + 服务自检”列为硬性验收项：WAN/LAN、Tailscale、frps、ttyd、OpenClash、标准 WOL、scriptmgr、备份/通知。
+- **P0 守护脚本（2026-12-09 真机已验证）**：DDNS 改为变化才更新（`force_update=0`）+ `ddns-health.sh`；新增 `service-watchdog.sh`（Tailscale/frps/ttyd/OpenClash/scriptmgr/cron/标准 WOL）和 `openclash-guard.sh`（配置快照 + 致命日志通知）。见 `docs/P0_GUARDS_20261209.md`。
 
 历史记录（v1.0.2 → v1.1.0 梳理）：
 当前真机：ImmortalWRT SNAPSHOT `r0-2800922`，内核 `6.18.60`

@@ -256,11 +256,11 @@ virtualhere
 
 ## 优先级建议
 
-**P0（下一版）**
+**P0（2026-12-09 已真机落地）**
 
-- DDNS：3322 `force_update=0`；dynv6 IPv6 健康检查 + 失败通知。
-- 服务看门狗：Tailscale/frps/ttyd/OpenClash/WOL/scriptmgr。
-- Clash：配置备份 + 重启失败通知（不替换 OpenClash）。
+- DDNS：3322 `force_update=0`；dynv6 IPv6 健康检查 + 失败通知（`ddns-health.sh`）。
+- 服务看门狗：Tailscale/frps/ttyd/OpenClash/WOL/scriptmgr/cron（`service-watchdog.sh`）。
+- Clash：配置快照 + 重启失败通知（`openclash-guard.sh`，不替换 OpenClash）。
 
 **P1（按需）**
 
