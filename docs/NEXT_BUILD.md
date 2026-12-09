@@ -20,6 +20,8 @@
   - USB 模式切换检查返回值并回滚；频道/EPG 下载限大小、限空间、禁重定向并流式处理。
   - Lucky 与活跃源码固定提交/哈希；OpenWrt snapshot APK 增加 base/kernel/kmod ABI 守卫。
   - 修正 `compile_base.config` 反向覆盖标准 WOL 的问题，并增加必需包构建校验。
+  - 新增 `zram-swap`；OpenClash Geo/ASN 更新改为手动，并支持用 `openclash-data` 将数据目录迁到 USB；移除 AxonHub。见 `docs/STORAGE_AND_SWAP.md`。
+  - 公网 LuCI 管理页/备份页/脚本管理改为 root 校验 + 写操作仅 POST；修复 scriptmgr 日志 XSS；FastNet 卡片按 Origin 校验并在 nginx 层限制为 LAN/Tailscale。
   - Tailscale 迁移保留运行时安全/DNS/路由状态；路由守护精确校验并恢复 peer 子网路由。
   - reachability 使用 flock 和配置代次；通知队列串行、有限重试并支持死信。
   - 新增 `CI Tests` 工作流和对应回归测试。

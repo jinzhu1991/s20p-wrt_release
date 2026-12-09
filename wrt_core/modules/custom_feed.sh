@@ -616,7 +616,7 @@ install_custom_feed() {
         lucky luci-app-lucky luci-app-easytier
         luci-app-upnp miniupnpd
         luci-app-emmc-health luci-app-airoha-npu luci-app-mini-diskmanager
-        axonhub luci-app-axonhub gecoosac luci-app-gecoosac sing-box
+        gecoosac luci-app-gecoosac sing-box
         luci-app-tingreader luci-app-velo5x0-fan luci-app-ztc1control
     )
     local custom_feed_sources=()
@@ -686,7 +686,7 @@ install_custom_feed() {
     if ! sync_sparse_packages_to_feed_dir \
         "https://github.com/VIKINGYFY/packages.git" "main" \
         "$custom_feed_dir" "VIKINGYFY/packages (selected)" \
-        axonhub luci-app-axonhub gecoosac luci-app-gecoosac \
+        gecoosac luci-app-gecoosac \
         luci-app-upnp miniupnpd; then
         rm -rf "$custom_feed_dir"
         return 1

@@ -20,6 +20,9 @@ define Package/app-meta-fastnet/description
   S20P files overlay.
 endef
 
+define Build/Compile
+endef
+
 define Package/app-meta-fastnet/install
 	$(INSTALL_DIR) $(1)/lib/apk/meta
 	$(INSTALL_DATA) ./files/fastnet.json $(1)/lib/apk/meta/fastnet.json

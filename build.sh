@@ -688,7 +688,7 @@ if [[ "$Dev" == "S20P-WIFI-YES" ]]; then
         docker luci-app-store luci-app-openclash tailscale frps ddnsto aria2
         hd-idle nlbwmon luci-app-taskplan smartdns udpxy igmpproxy
         luci-app-wol etherwake nginx-ssl fail2ban acme-acmesh acme-acmesh-dnsapi
-        app-meta-fastnet lucky
+        app-meta-fastnet lucky zram-swap
     )
     for pkg in "${required_s20p_packages[@]}"; do
         grep -qxF "CONFIG_PACKAGE_$pkg=y" .config || {

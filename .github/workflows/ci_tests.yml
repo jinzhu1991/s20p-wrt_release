@@ -47,7 +47,8 @@ jobs:
             wrt_core/tests/test_tailscale_routes.sh \
             wrt_core/tests/test_reachability_check.sh \
             wrt_core/tests/test_notify_queue.sh \
-            wrt_core/tests/test_reachability_controller.sh; do
+            wrt_core/tests/test_reachability_controller.sh \
+            wrt_core/tests/test_openclash_data.sh; do
             LC_ALL=C bash "$t"
           done
           python3 wrt_core/tests/test_channel_sync_playlist.py
