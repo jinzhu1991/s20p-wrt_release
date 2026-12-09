@@ -75,9 +75,12 @@ return view.extend({
 			var peers = (current && current.peers) || {};
 			var rows = [];
 			var online = 0;
+			var selfIp = (current && current.self && current.self.ipv4) || (current && current.ipv4) || '';
 
 			Object.keys(peers).forEach(function(id) {
 				var peer = peers[id] || {};
+				if (selfIp && String(peer.ip || '').split('<br>')[0] === selfIp)
+					return;
 				var old = previous[id] || {};
 				var rx = Number(peer.rx) || 0;
 				var tx = Number(peer.tx) || 0;

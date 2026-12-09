@@ -12,8 +12,15 @@ function summary()
 	local online = 0
 	local total = 0
 	local self = status.self or {}
+	local self_id = tostring(self.id or "")
+	local self_ip = tostring(self.ipv4 or status.ipv4 or "")
 
 	for id, peer in pairs(status.peers or {}) do
+		local peer_ip = tostring(peer.ip or ""):match("^[^<]*") or ""
+		if (self_id ~= "" and tostring(id) == self_id) or
+		   (self_ip ~= "" and peer_ip == self_ip) then
+			-- The local node is shown in the card hero, not in the peer list.
+		else
 		total = total + 1
 		if peer.online then
 			online = online + 1
@@ -30,6 +37,7 @@ function summary()
 			tx = tonumber(peer.tx) or 0,
 			lastseen = peer.lastseen or ""
 		}
+		end
 	end
 
 	table.sort(peers, function(a, b)

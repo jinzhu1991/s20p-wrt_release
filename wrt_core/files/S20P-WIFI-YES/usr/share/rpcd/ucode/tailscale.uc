@@ -83,15 +83,19 @@ methods.get_status = {
 				data.ipv4 = status_data?.Self?.TailscaleIPs?.[0] || 'No IP assigned';
 				data.ipv6 = status_data?.Self?.TailscaleIPs?.[1] || '';
 				data.domain_name = status_data?.CurrentTailnet?.Name || '';
+				let self_id = status_data?.Self?.ID || '';
+				data.self.id = self_id;
 				data.self.hostname = status_data?.Self?.HostName || '';
 				data.self.ipv4 = status_data?.Self?.TailscaleIPs?.[0] || data.ipv4;
 				data.self.ipv6 = status_data?.Self?.TailscaleIPs?.[1] || '';
 				data.self.domain_name = status_data?.Self?.DNSName || '';
 
-				// peers list
+				// peers list (never include the local node; self is exposed separately)
 				if (status_data?.Peer) {
 					for (let p in status_data.Peer) {
 						let peer = status_data.Peer[p];
+						if (self_id && (p == self_id || (peer?.ID || '') == self_id))
+							continue;
 						peer_map[peer.ID] = {
 							ip: join('<br>', peer?.TailscaleIPs || []),
 							hostname: split(peer?.DNSName || '', '.')[0] || peer?.HostName || '',

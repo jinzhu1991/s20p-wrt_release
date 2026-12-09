@@ -384,3 +384,24 @@ USB 控制器   usb@11200000（xhci-mtk）
   2. 保留旧 INI 备份；迁移后检查 8025/6000/9080 监听与 token。
   3. 确认 `luci-app-frps` 与 0.71.1 TOML 字段兼容。
   4. 真机验证通过后，再把 `frp` 从 custom_feed 移除。
+
+---
+
+## B-029 Tailscale 卡片本机节点重复（2026-12-09 已修复）
+
+- **现象**：QuickStart Tailscale 卡片顶部 hero 已经显示“本机 ↓/↑”，底部节点列表又出现本机（旧版会再插入一个 `selfNode`，并且后端 peers 也可能包含本机）。
+- **根因**：
+  - 卡片在 `standard` 表单下额外 `selfNode` 拼接到 peer 列表前面；
+  - `tailscale status --json` 的 `Self` 与 `Peer` 需要显式区分，消费端没有统一过滤本机；
+  - 流量页表格也手工插入本机行，若 peers 含本机就会重复。
+- **修复**：
+  - `usr/share/rpcd/ucode/tailscale.uc`：`get_status` 增加 `self.id`，peers 循环跳过 `Self.ID`；
+  - `usr/lib/lua/luci/controller/tailscale_card.lua`：按 `self.id` 和 `self.ipv4` 再过滤一次；
+  - Tailscale 卡片：去掉 `selfNode`，底部只渲染远端 peer；本机流量保留在 hero；
+  - `tailscale-traffic.js`：表格按本机 IP 过滤 peers，本机只保留手工插入的一行；
+  - 卡片文件重命名 `card.a6e9a3fc.js` → `card.62b62f06.js`，`cards.d/tailscale.json` 版本 `2.2.1`。
+- **验证**：
+  - `ubus call tailscale get_status`：`self.id=ncY6...`，peers=7，peers 中无本机；
+  - QuickStart 卡片：hero 显示本机，底部只显示 rd203/fnos/g4560/instance/msg1500/phone/doudou，无 ImmortalWrt；
+  - 流量页：本机一行 + 远端 peer，无重复本机行。
+- **文件**：`usr/share/rpcd/ucode/tailscale.uc`、`usr/lib/lua/luci/controller/tailscale_card.lua`、`www/luci-static/tailscale/quickstart/card.62b62f06.js`、`www/luci-static/resources/view/tailscale-traffic.js`、`usr/share/quickstart/cards.d/tailscale.json`。

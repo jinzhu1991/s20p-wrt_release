@@ -288,7 +288,10 @@ export default defineComponent({
 			const selfTxRate = Number(self.txRate) || 0;
 			const selfHistory = self.history || current.selfHistory || [];
 			const selfIdle = selfRxRate + selfTxRate <= 0;
-			const allPeers = current.peers || [];
+			const selfIp = self.ipv4 || current.ipv4 || '';
+			const allPeers = (current.peers || []).filter(function(peer) {
+				return !(selfIp && String(peer.ip || '').split('<br>')[0] === selfIp);
+			});
 			const onlinePeers = allPeers.filter(function(peer) { return peer.online; }).sort(function(a, b) { return (b.peak || 0) - (a.peak || 0); });
 			const sortedPeers = allPeers.slice().sort(function(a, b) {
 				if (a.online !== b.online)
@@ -417,28 +420,9 @@ export default defineComponent({
 				]);
 			});
 
-			const selfNode = h('div', { class: 'peer self' }, [
-				h('div', { class: 'peer-top' }, [
-					h('span', { class: 'dot', style: 'width:6px;height:6px;box-shadow:none;background:var(--ts-good)' }),
-					h('strong', {}, self.hostname || '本机'),
-					h('span', { class: 'path direct' }, '本机')
-				]),
-				h('div', { class: 'peer-ip' }, self.ipv4 || current.ipv4 || ''),
-				h('div', { class: 'peer-spark' }, [
-					h('svg', { viewBox: '0 0 120 24', preserveAspectRatio: 'none' }, [
-						sparkline(selfHistory, 'rx', 'var(--ts-accent)', 24),
-						sparkline(selfHistory, 'tx', 'var(--ts-good)', 24)
-					])
-				]),
-				h('div', { class: 'peer-rates' }, [
-					h('span', { class: selfIdle ? 'zero' : 'down' }, '↓' + formatRate(selfRxRate)),
-					h('span', { class: selfIdle ? 'zero' : 'up' }, '↑' + formatRate(selfTxRate))
-				])
-			]);
-			const selfNodes = context.form === 'summary' ? [] : [selfNode];
-			const body = selfNodes.concat(peerNodes.length ? peerNodes : [
+			const body = peerNodes.length ? peerNodes : [
 				h('div', { class: 'empty' }, '暂无节点')
-			]);
+			];
 
 			const insight = context.form === 'summary' ? null : h('div', { class: 'insight' }, [
 				h('span', { class: 'item' }, [ h('i'), '直连 ' + directCount ]),
