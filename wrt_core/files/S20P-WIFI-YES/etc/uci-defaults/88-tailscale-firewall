@@ -1,0 +1,24 @@
+#!/bin/sh
+# Ensure the Tailscale WireGuard and Peer Relay WAN ports are present.
+ensure_rule() {
+	local name="$1" proto="$2" port="$3"
+	local i=0 found=0
+	while uci -q get "firewall.@rule[$i]" >/dev/null 2>&1; do
+		[ "$(uci -q get "firewall.@rule[$i].name")" = "$name" ] && found=1
+		i=$((i+1))
+	done
+	if [ "$found" = 0 ]; then
+		uci add firewall rule >/dev/null
+		uci set firewall.@rule[-1].name="$name"
+		uci set firewall.@rule[-1].src='wan'
+		uci set firewall.@rule[-1].proto="$proto"
+		uci set firewall.@rule[-1].dest_port="$port"
+		uci set firewall.@rule[-1].target='ACCEPT'
+		uci set firewall.@rule[-1].enabled='1'
+	fi
+}
+
+ensure_rule 'Tailscale-Direct' 'udp' '41641'
+ensure_rule 'Tailscale-Peer-Relay' 'udp' '41061'
+uci commit firewall
+exit 0

@@ -437,3 +437,12 @@ USB 控制器   usb@11200000（xhci-mtk）
 - **文件**：`docs/PUBLIC_LUCI_20261209.md`、`build.sh`（prepare_fastnet_binary）、`etc/nginx/conf.d/luci-common.locations`、`usr/lib/lua/luci/{controller/fastnet.lua,model/cbi/fastnet.lua,model/fastnet/card.lua,view/fastnet/status.htm}`、`usr/share/fastnet/**`、`www/luci-static/fastnet/**`、`etc/uci-defaults/{95-luci-public,96-fastnet-https-card,99-fastnet}`。
 - **验证**：Tailscale 源访问 8443 `/webui/`、`/api/nat` 均 200；公网源 LuCI 200、`/webui/` 403；8444/3200 公网不可连；embed JSON 返回 8443 同源 URL；FastNet 仅 `127.0.0.1:3200` 监听。
 - **限制**：公网登录不提供测速；f3322 复用 8443 自签证书，首次需接受警告。
+
+---
+
+## B-032 Tailscale Peer Relay 防火墙（2026-12-09）
+
+- WAN 放行 **UDP 41061**，保留 **UDP 41641** 直连。
+- `etc/uci-defaults/88-tailscale-firewall` 首次启动自动补齐 `Tailscale-Direct` 与 `Tailscale-Peer-Relay` 两条规则。
+- Tailscale Peer Relay 只对同一 tailnet 内、ACL 授予 `tailscale.com/cap/relay` 的设备开放；公网扫描流量无法把它当普通 UDP 代理使用。
+- `rd203` 已在控制面板取消 `10.0.1.0/24` 通告；路由器路由表只剩 `192.168.5.0/24`，无需额外路由过滤。
