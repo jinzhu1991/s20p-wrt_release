@@ -24,10 +24,13 @@ for f in /www/luci-static/fastnet/quickstart/card.*.js; do
 	logger -t fastnet-card "Busted chunk cache in $f"
 done
 
-MANIFEST=/usr/share/fastnet/quickstart/fastnet.json
-if [ -f "$MANIFEST" ] && ! grep -q 'v=fastnet-8443' "$MANIFEST"; then
-	sed -i 's|"entry": "/luci-static/fastnet/quickstart/card\.\([a-z0-9]*\)\.js[^"]*"|"entry": "/luci-static/fastnet/quickstart/card.\1.js?v=fastnet-8443"|' "$MANIFEST"
-	logger -t fastnet-card "Busted card cache in $MANIFEST"
-fi
+# NOTE: manifest entry must stay a plain path without a query string and the
+# version must be plain X.Y.Z, otherwise quickstartd rejects the card as
+# invalid_manifest and the tile shows "plugin not installed". Cache busting
+# is done via the chunk query above and the hashed card filename instead.
+for MANIFEST in /usr/share/fastnet/quickstart/fastnet.json /usr/share/quickstart/cards.d/fastnet.json; do
+	[ -f "$MANIFEST" ] || continue
+	sed -i 's|\(/luci-static/fastnet/quickstart/card\.[a-z0-9]*\.js\)?[^"]*"|\1"|' "$MANIFEST"
+done
 
 exit 0
