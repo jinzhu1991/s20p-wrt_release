@@ -1,0 +1,5 @@
+#!/bin/sh
+# Physical button -> scriptmgr trigger (if the device exposes one)
+[ "$ACTION" = "pressed" ] || [ "$ACTION" = "released" ] || exit 0
+[ -x /usr/bin/scriptmgr ] && /usr/bin/scriptmgr trigger button "$BUTTON" "$ACTION" >/dev/null 2>&1 &
+exit 0

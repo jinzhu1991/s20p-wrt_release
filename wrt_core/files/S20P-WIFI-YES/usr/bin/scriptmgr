@@ -1,0 +1,172 @@
+#!/bin/sh
+# scriptmgr - persistent custom scripts with cron and event triggers
+. /lib/functions.sh
+
+CONFIG=scriptmgr
+SCRIPTS=/etc/scripts
+LOGS=$SCRIPTS/logs
+LOCKS=/var/lock/scriptmgr
+CRON=/etc/crontabs/root
+TAG='# scriptmgr:'
+
+log_msg() {
+	logger -t scriptmgr "$*" 2>/dev/null || true
+}
+
+ensure_dirs() {
+	mkdir -p "$SCRIPTS" "$LOGS" "$LOCKS"
+	[ -f "/etc/config/$CONFIG" ] || touch "/etc/config/$CONFIG"
+}
+
+valid_name() {
+	case "$1" in
+		''|*[!A-Za-z0-9_-]*) return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+find_section() {
+	WANT_NAME="$1"
+	FOUND_SECTION=""
+	config_load "$CONFIG"
+	config_foreach _find_section script
+	printf '%s' "$FOUND_SECTION"
+}
+
+_find_section() {
+	local section="$1" name
+	config_get name "$section" name "$section"
+	[ "$name" = "$WANT_NAME" ] && FOUND_SECTION="$section"
+}
+
+run_named() {
+	local name="$1"
+	local trigger="$2"
+	shift 2
+
+	valid_name "$name" || { log_msg "invalid script name: $name"; return 1; }
+	ensure_dirs
+	config_load "$CONFIG"
+
+	local section
+	section=$(find_section "$name")
+	[ -n "$section" ] || { log_msg "unknown script: $name"; return 1; }
+
+	local enabled timeout script logfile lock rc
+	config_get_bool enabled "$section" enabled 0
+	[ "$enabled" = "1" ] || return 0
+
+	config_get timeout "$section" timeout 300
+	case "$timeout" in
+		''|*[!0-9]*) timeout=300 ;;
+	esac
+
+	script="$SCRIPTS/$name.sh"
+	if [ ! -s "$script" ]; then
+		uci -q get "$CONFIG.$section.content" > "$script" 2>/dev/null || : > "$script"
+		chmod 755 "$script"
+	fi
+	[ -s "$script" ] || { log_msg "$name: empty script"; return 0; }
+
+	logfile="$LOGS/$name.log"
+	[ -f "$logfile" ] && [ "$(wc -c < "$logfile")" -gt 524288 ] && mv -f "$logfile" "$logfile.1"
+
+	lock="$LOCKS/$name.lock"
+	exec 9>"$lock" 2>/dev/null || true
+	if command -v flock >/dev/null 2>&1; then
+		flock -n 9 || {
+			echo "[$(date '+%F %T')] $trigger skipped (already running)" >> "$logfile"
+			return 0
+		}
+	fi
+
+	{
+		echo "===== $(date '+%F %T') trigger=$trigger ====="
+		timeout "$timeout" /bin/sh "$script" "$trigger" "$@" 2>&1
+		rc=$?
+		echo "===== $(date '+%F %T') exit=$rc ====="
+	} >> "$logfile" 2>&1
+
+	log_msg "$name trigger=$trigger exit=$rc"
+	return "$rc"
+}
+
+_write_one() {
+	local section="$1"
+	local enabled name schedule field
+
+	config_get_bool enabled "$section" enabled 0
+	config_get name "$section" name "$section"
+	valid_name "$name" || { log_msg "skip invalid script name: $name"; return 0; }
+
+	uci -q get "$CONFIG.$section.content" > "$SCRIPTS/$name.sh" 2>/dev/null || : > "$SCRIPTS/$name.sh"
+	chmod 755 "$SCRIPTS/$name.sh"
+
+	[ "$enabled" = "1" ] || return 0
+
+	config_get schedule "$section" schedule
+	[ -n "$schedule" ] || return 0
+
+	set -f
+	set -- $schedule
+	set +f
+	[ "$#" -eq 5 ] || { log_msg "invalid cron for $name: $schedule"; return 0; }
+	for field in "$@"; do
+		case "$field" in
+			*[!0-9*/,-]*) log_msg "invalid cron for $name: $schedule"; return 0 ;;
+		esac
+	done
+
+	printf '%s /usr/bin/scriptmgr run %s cron %s\n' "$schedule" "$name" "$TAG$name" >> "$CRON"
+}
+
+reload_cron() {
+	ensure_dirs
+	touch "$CRON"
+	sed -i "/$TAG/d" "$CRON" 2>/dev/null || true
+	config_load "$CONFIG"
+	config_foreach _write_one script
+	/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1
+}
+
+_trigger_one() {
+	local section="$1"
+	local enabled name triggers
+	config_get_bool enabled "$section" enabled 0
+	[ "$enabled" = "1" ] || return 0
+	config_get name "$section" name "$section"
+	config_get triggers "$section" triggers
+	case " $triggers " in
+		*" $EVENT "*) ;;
+		*) return 0 ;;
+	esac
+	/usr/bin/scriptmgr run "$name" "$EVENT" "$IFACE" >/dev/null 2>&1 &
+}
+
+trigger_event() {
+	EVENT="$1"
+	IFACE="$2"
+	ensure_dirs
+	config_load "$CONFIG"
+	config_foreach _trigger_one script
+}
+
+case "$1" in
+	run)
+		shift
+		[ -n "$1" ] || { echo "Usage: scriptmgr run <name> <trigger> [args...]" >&2; exit 1; }
+		run_named "$@"
+		;;
+	trigger)
+		shift
+		[ -n "$1" ] || { echo "Usage: scriptmgr trigger <event> [interface]" >&2; exit 1; }
+		trigger_event "$@"
+		;;
+	reload)
+		reload_cron
+		;;
+	*)
+		echo "Usage: scriptmgr {run <name> <trigger> [args...]|trigger <event> [interface]|reload}" >&2
+		exit 1
+		;;
+esac

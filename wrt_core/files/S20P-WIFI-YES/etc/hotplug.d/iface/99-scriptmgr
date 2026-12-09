@@ -1,0 +1,12 @@
+#!/bin/sh
+# WAN/LAN up/down -> scriptmgr triggers
+[ "$ACTION" = "ifup" ] || [ "$ACTION" = "ifdown" ] || exit 0
+
+case "$INTERFACE" in
+	wan|wan6|pppoe-wan) EVENT="wan-${ACTION#if}" ;;
+	lan) EVENT="lan-${ACTION#if}" ;;
+	*) exit 0 ;;
+esac
+
+[ -x /usr/bin/scriptmgr ] && /usr/bin/scriptmgr trigger "$EVENT" "$INTERFACE" >/dev/null 2>&1 &
+exit 0

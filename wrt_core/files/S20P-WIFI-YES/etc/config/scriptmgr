@@ -1,0 +1,11 @@
+# Persistent custom scripts, managed by LuCI: Services -> Scripts & Triggers
+# Each section:
+# config script 'example'
+#     option enabled '1'
+#     option name 'example'
+#     option schedule '0 3 * * *'
+#     list triggers 'boot'
+#     list triggers 'wan-up'
+#     option timeout '300'
+#     option content '#!/bin/sh
+# echo hello'

@@ -592,7 +592,7 @@ install_custom_feed() {
         luci-app-ddns-go quickstart quickstart-netpolicy \
         luci-app-quickstart luci-app-istorex luci-app-cloudflarespeedtest netdata luci-app-netdata \
         lucky luci-app-lucky luci-app-openclash luci-app-homeproxy luci-app-amlogic \
-        oaf open-app-filter luci-app-oaf easytier luci-app-easytier \
+        easytier luci-app-easytier \
         cups luci-app-cupsd \
         ddnsto luci-app-ddnsto nps frp \
         luci-app-taskplan \
@@ -603,9 +603,9 @@ install_custom_feed() {
         luci-app-openclash
         luci-app-quickstart luci-app-homeproxy luci-app-mosdns geo2txt
         luci-app-passwall nikki luci-app-nikki mihomo-meta
-        open-app-filter luci-app-oaf lucky luci-app-lucky luci-app-easytier
+        lucky luci-app-lucky luci-app-easytier
         luci-app-upnp miniupnpd
-        luci-app-emmc-health luci-app-airoha-npu luci-app-wolultra luci-app-mini-diskmanager
+        luci-app-emmc-health luci-app-airoha-npu luci-app-mini-diskmanager
         axonhub luci-app-axonhub gecoosac luci-app-gecoosac sing-box
         luci-app-tingreader luci-app-velo5x0-fan luci-app-ztc1control
     )
@@ -677,7 +677,7 @@ install_custom_feed() {
         "https://github.com/VIKINGYFY/packages.git" "main" \
         "$custom_feed_dir" "VIKINGYFY/packages (selected)" \
         axonhub luci-app-axonhub gecoosac luci-app-gecoosac \
-        luci-app-wolultra luci-app-upnp miniupnpd; then
+        luci-app-upnp miniupnpd; then
         rm -rf "$custom_feed_dir"
         return 1
     fi

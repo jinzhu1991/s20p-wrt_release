@@ -257,12 +257,25 @@ EOF
         fi
     fi
 
-    # quickstart home tile links to /admin/services/appfilter, but luci-app-oaf
-    # registers /admin/services/oaf. Minified JS: sed is sturdier than a diff.
+    # Quickstart device card has a "Parental controls" action that offers to
+    # install luci-app-oaf. We use the built-in LAN device management instead,
+    # so redirect that action to /devicemanagement and never prompt for OAF.
     local qs_js="$BUILD_DIR/feeds/custom_feed/luci-app-quickstart/htdocs/luci-static/quickstart/index.js"
-    if [ -f "$qs_js" ] && grep -q "admin/services/appfilter" "$qs_js"; then
-        sed -i 's|admin/services/appfilter|admin/services/oaf|g' "$qs_js"
-        echo "Patched quickstart index.js appfilter -> oaf link"
+    local qs_app="$BUILD_DIR/feeds/custom_feed/luci-app-quickstart/htdocs/luci-static/quickstart/app.js"
+    if [ -f "$qs_app" ] && grep -q 'checkAndInstallApp("luci-app-oaf"' "$qs_app"; then
+        python3 - "$qs_app" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+old = 'function C(){return B(this,null,function*(){(yield Xt.checkAndInstallApp("luci-app-oaf",c("应用过滤","App filtering")))&&window.location.assign("/cgi-bin/luci/admin/services/appfilter")})}'
+new = 'function C(){window.location.assign("/cgi-bin/luci/admin/quickstart/devicemanagement")}'
+if old in s:
+    s = s.replace(old, new, 1)
+    open(p, 'w', encoding='utf-8').write(s)
+    print('Patched quickstart parental control -> built-in device management')
+else:
+    print('WARNING: quickstart OAF action pattern not found')
+PY
     fi
 
     # Port card treats only linkState=="DOWN" as disconnected, so DSA slave
@@ -693,6 +706,8 @@ add_backup_info_to_sysupgrade() {
         /etc/iptv-channels.txt \
         /etc/hotplug.d/iface \
         /etc/notify.conf \
+        /etc/config/scriptmgr \
+        /etc/scripts \
         /opt/share/iptv
     do
         grep -qxF "$path" "$conf_path" 2>/dev/null || printf '%s\n' "$path" >>"$conf_path"

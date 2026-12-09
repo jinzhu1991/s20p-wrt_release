@@ -1,0 +1,7 @@
+#!/bin/sh
+# First-boot setup for the persistent script manager.
+mkdir -p /etc/scripts/logs
+[ -f /etc/config/scriptmgr ] || touch /etc/config/scriptmgr
+/etc/init.d/scriptmgr enable
+/etc/init.d/scriptmgr reload
+exit 0

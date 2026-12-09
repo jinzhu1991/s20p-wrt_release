@@ -4,6 +4,13 @@
 
 **最终状态：v1.1.0 已构建并验证完成，SHA256 `fb7ac9f4b5bddd59f84befdb95ec5570b65202d700957d12565ebf683d1dac2d`，git `73c2692`。发布说明见 `docs/RELEASE_v1.1.0.md`。**
 
+## 2026-12-09 调整（下一次构建）
+
+- **OAF/appfilter 移除**：不再编译/安装 `luci-app-oaf`、`appfilter`、`kmod-oaf`；设备级管控改用系统自带“局域网设备管理/使用管理”。QuickStart 的“家长控制”入口已改为跳转自带设备管理页。
+- **WOL Ultra 移除**：不再安装 `luci-app-wolultra`；只保留标准 `luci-app-wol` + `etherwake`，供手动唤醒和安卓 App 使用。需要定时唤醒时用自定义脚本/Cron。
+- **新增 scriptmgr**：`服务 → 脚本与触发器`，支持持久化脚本、Cron、开机/WAN/LAN/USB/按键触发器、独立日志、超时和并发锁。见 `docs/SCRIPT_CRON_TRIGGERS.md`。
+- 相关文件：`wrt_core/files/S20P-WIFI-YES/{usr/bin/scriptmgr,etc/init.d/scriptmgr,etc/hotplug.d/...,usr/lib/lua/luci/...}`；`sysupgrade.conf` 增加 `/etc/config/scriptmgr`、`/etc/scripts`。
+
 历史记录（v1.0.2 → v1.1.0 梳理）：
 当前真机：ImmortalWRT SNAPSHOT `r0-2800922`，内核 `6.18.60`
 当前仓库：`d5d3cb8`，v1.0.1 之后的修复尚未构建
