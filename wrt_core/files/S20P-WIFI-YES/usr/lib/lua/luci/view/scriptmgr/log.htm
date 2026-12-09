@@ -1,5 +1,5 @@
 <%+header%>
-<h2 name="content">脚本日志：<%=name%></h2>
+<h2 name="content">脚本日志：<%=luci.util.pcdata(name)%></h2>
 <textarea readonly="readonly" rows="30" style="width:100%;font-family:monospace;white-space:pre;"><%=luci.util.pcdata(log)%></textarea>
 <p>
 	<a class="cbi-button" href="<%=luci.dispatcher.build_url('admin/services/scriptmgr/scripts')%>">返回</a>

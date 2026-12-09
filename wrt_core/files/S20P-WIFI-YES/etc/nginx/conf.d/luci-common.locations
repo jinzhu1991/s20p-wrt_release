@@ -39,6 +39,28 @@ location ~ ^/(webui/|api/|ping$|upload$) {
     access_log off;
 }
 
+# FastNet LuCI endpoints (card/embed/browser-origin): same LAN/Tailscale
+# policy as /webui/. Public LuCI stays usable, but FastNet does not.
+location ~ ^/cgi-bin/luci/admin/services/fastnet/(card/|embed|browser-origin) {
+    allow 127.0.0.1;
+    allow ::1;
+    allow 192.168.100.0/24;
+    allow 100.64.0.0/10;
+    allow fc00::/7;
+    deny all;
+
+    proxy_pass http://127.0.0.1:80;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Authorization "";
+    proxy_cookie_flags ~ secure;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+}
+
 location /apps/fastnet/ {
     allow 127.0.0.1;
     allow ::1;
@@ -69,7 +91,8 @@ location /apps/fastnet/ {
 location / {
     proxy_pass http://127.0.0.1:80;
     proxy_http_version 1.1;
-    proxy_set_header Host $host;
+    # Keep the external port so FastNet's Origin check sees https://host:8443.
+    proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto https;

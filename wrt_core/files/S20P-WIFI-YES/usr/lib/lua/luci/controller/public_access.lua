@@ -190,19 +190,37 @@ local function action_message(action, f)
 	return nil, nil
 end
 
+local function root_only()
+	local ctx = dispatcher.context
+	if ctx and ctx.authuser == "root" then
+		return true
+	end
+	http.status(403, "Forbidden")
+	return false
+end
+
 function action_index()
 	local msg, msg_type
 	local action = http.formvalue("action")
 
-	if http.getenv("REQUEST_METHOD") == "POST" and not dispatcher.test_post_security() then
+	if not root_only() then
 		return
+	end
+	if action then
+		if http.getenv("REQUEST_METHOD") ~= "POST" then
+			http.status(405, "Method Not Allowed")
+			return
+		end
+		if not dispatcher.test_post_security() then
+			return
+		end
 	end
 
 	local selected = http.formvalue("file") or "nginx_uci"
 	local f = file_by_key(selected) or FILES[1]
 	selected = f.key
 
-	if action then
+	if action and http.getenv("REQUEST_METHOD") == "POST" then
 		msg, msg_type = action_message(action, f)
 	end
 

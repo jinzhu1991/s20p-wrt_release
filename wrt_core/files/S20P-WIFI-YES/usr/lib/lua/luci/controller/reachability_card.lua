@@ -46,22 +46,43 @@ local function current_generation()
 	return generation:match("^%s*([%x]+)%s*$")
 end
 
-local function csrf_valid()
-	local token = luci.http.getenv("HTTP_X_CSRF_TOKEN")
-		or luci.http.getenv("HTTP_X-CSRF-TOKEN")
-		or luci.http.formvalue("token", true)
-	local expected = dispatcher.context and dispatcher.context.authtoken
-	return type(expected) == "string" and expected ~= ""
-		and type(token) == "string" and token == expected
+local function origin_valid()
+	local host = luci.http.getenv("HTTP_HOST") or ""
+	if host == "" then return false end
+	local origin = luci.http.getenv("HTTP_ORIGIN")
+	if origin and origin ~= "" then
+		return origin:match("^https?://(.+)$") == host
+	end
+	local referer = luci.http.getenv("HTTP_REFERER") or ""
+	return referer:match("^https?://([^/]+)") == host
 end
 
 local function require_post()
+	local ctx = dispatcher.context
+	if not ctx or ctx.authuser ~= "root" then
+		luci.http.status(403, "Forbidden")
+		return false
+	end
 	if luci.http.getenv("REQUEST_METHOD") ~= "POST" then
 		luci.http.status(405, "Method Not Allowed")
 		luci.http.header("Allow", "POST")
 		return false
 	end
-	if not csrf_valid() then
+	-- The card runtime sends no token (uhttpd does not forward custom
+	-- headers), so when no token is supplied validate Origin/Referer plus the
+	-- SameSite session cookie instead.
+	local token = luci.http.getenv("HTTP_X_CSRF_TOKEN")
+		or luci.http.getenv("HTTP_X-CSRF-TOKEN")
+		or luci.http.formvalue("token", true)
+	if token ~= nil then
+		local expected = dispatcher.context and dispatcher.context.authtoken
+		if type(expected) ~= "string" or expected == "" or token ~= expected then
+			luci.http.status(403, "Forbidden")
+			luci.http.prepare_content("application/json")
+			luci.http.write_json({ error = "csrf" })
+			return false
+		end
+	elseif not origin_valid() then
 		luci.http.status(403, "Forbidden")
 		luci.http.prepare_content("application/json")
 		luci.http.write_json({ error = "csrf" })

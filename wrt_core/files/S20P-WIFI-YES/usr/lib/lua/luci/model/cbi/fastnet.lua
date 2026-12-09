@@ -18,9 +18,11 @@ s.anonymous = true
 local enabled = s:option(Flag, "enabled", translate("Enable"))
 enabled.default = enabled.enabled
 
-local port = s:option(Value, "port", translate("Listen Port"))
-port.datatype = "port"
+-- Port is fixed: the nginx same-origin proxy and the embed URL both target
+-- 127.0.0.1:3200. Making it editable here silently broke the Web UI.
+local port = s:option(DummyValue, "port", translate("Listen Port"))
 port.default = "3200"
+port.description = translate("Fixed at 3200 (nginx same-origin proxy depends on it).")
 
 local token = s:option(Value, "token", translate("API Token"))
 token.password = true

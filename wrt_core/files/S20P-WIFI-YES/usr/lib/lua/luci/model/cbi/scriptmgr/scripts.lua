@@ -83,9 +83,13 @@ o = s:option(DummyValue, "_actions", "操作")
 o.rawhtml = true
 o.cfgvalue = function(self, section)
 	local name = self.map:get(section, "name") or section
-	local run = disp.build_url("admin/services/scriptmgr/run") .. "?name=" .. util.urlencode(name)
+	local token = disp.context and disp.context.authtoken or ""
+	local run = disp.build_url("admin/services/scriptmgr/run")
 	local log = disp.build_url("admin/services/scriptmgr/log") .. "?name=" .. util.urlencode(name)
-	return '<a class="cbi-button cbi-button-action" href="' .. run .. '">立即运行</a> ' ..
+	return '<form method="post" action="' .. run .. '" style="display:inline">' ..
+	       '<input type="hidden" name="name" value="' .. util.pcdata(name) .. '" />' ..
+	       '<input type="hidden" name="token" value="' .. util.pcdata(token) .. '" />' ..
+	       '<button class="cbi-button cbi-button-action" type="submit">立即运行</button></form> ' ..
 	       '<a class="cbi-button" href="' .. log .. '">查看日志</a>'
 end
 

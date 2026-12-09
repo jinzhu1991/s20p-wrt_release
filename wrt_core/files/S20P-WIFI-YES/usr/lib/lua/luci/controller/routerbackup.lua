@@ -132,11 +132,29 @@ local function restore_output()
 	return data
 end
 
+local function root_only()
+	local ctx = dispatcher.context
+	if ctx and ctx.authuser == "root" then
+		return true
+	end
+	http.status(403, "Forbidden")
+	return false
+end
+
 function action_index()
 	local msg = nil
 	local action = http.formvalue("action")
-	if http.getenv("REQUEST_METHOD") == "POST" and not dispatcher.test_post_security() then
+	if not root_only() then
 		return
+	end
+	if action then
+		if http.getenv("REQUEST_METHOD") ~= "POST" then
+			http.status(405, "Method Not Allowed")
+			return
+		end
+		if not dispatcher.test_post_security() then
+			return
+		end
 	end
 	if action == "save" then
 		local keep = tonumber(trim(http.formvalue("keep") or "10"))

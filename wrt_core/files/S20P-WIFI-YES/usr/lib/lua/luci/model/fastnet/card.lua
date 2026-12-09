@@ -110,12 +110,19 @@ function M.new(deps)
    local site=http.getenv("HTTP_SEC_FETCH_SITE")
    if site and site~="same-origin" and site~="none" then return error_reply(403,"cross_origin") end
    local origin=http.getenv("HTTP_ORIGIN")
-   local secure=http.getenv("HTTPS");local scheme=(secure=="on" or secure=="1") and "https" or "http"
-   if origin and origin~=scheme.."://"..(http.getenv("HTTP_HOST") or "") then return error_reply(403,"cross_origin") end
-   -- Some uhttpd builds omit custom CGI headers. The standard LuCI query
-   -- token is read without consuming the JSON request body.
+   local host=http.getenv("HTTP_HOST") or ""
+   -- uhttpd only forwards a fixed header whitelist and does not tell CGI the
+   -- external scheme. Match the origin host regardless of http/https.
+   if origin and origin:match("^https?://(.+)$") ~= host then return error_reply(403,"cross_origin") end
+   -- X-CSRF-Token is not in uhttpd's whitelist, so the token is usually
+   -- absent in real requests. SameSite=strict cookies plus the Origin check
+   -- above are the CSRF boundary; a supplied token must still be correct.
    local csrf=http.getenv("HTTP_X_CSRF_TOKEN") or http.getenv("HTTP_X-CSRF-TOKEN") or http.formvalue("token",true)
-   if type(ctx.authtoken)~="string" or ctx.authtoken=="" or csrf~=ctx.authtoken then return error_reply(403,"csrf") end
+   if csrf~=nil then
+    if type(ctx.authtoken)~="string" or ctx.authtoken=="" or csrf~=ctx.authtoken then return error_reply(403,"csrf") end
+   elseif not origin then
+    return error_reply(403,"csrf")
+   end
    local kind=(http.getenv("CONTENT_TYPE") or ""):match("^%s*([^;]+)")
    if kind~="application/json" then return error_reply(422,"content_type") end
    local size=tonumber(http.getenv("CONTENT_LENGTH"))

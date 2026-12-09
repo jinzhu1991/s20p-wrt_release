@@ -3,6 +3,7 @@
 # 3200 is loopback-only; nginx exposes the UI through same-origin 8443 paths.
 if uci -q get 'fastnet.@fastnet[0]' >/dev/null 2>&1; then
 	uci set 'fastnet.@fastnet[0].host=127.0.0.1'
+	uci set 'fastnet.@fastnet[0].port=3200'
 	uci commit fastnet
 fi
 /etc/init.d/fastnet enable

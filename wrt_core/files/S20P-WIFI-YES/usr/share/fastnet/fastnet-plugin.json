@@ -7,15 +7,12 @@
   "desktop": {
     "mode": "iframe",
     "target": {
-      "scheme": "http",
+      "scheme": "https",
       "hostMode": "request-host",
       "port": {
-        "default": 3200,
-        "keys": {
-          "uci": "fastnet.@fastnet[0].port"
-        }
+        "default": 8443
       },
-      "path": "/"
+      "path": "/webui/"
     },
     "access": {
       "scope": "lan",

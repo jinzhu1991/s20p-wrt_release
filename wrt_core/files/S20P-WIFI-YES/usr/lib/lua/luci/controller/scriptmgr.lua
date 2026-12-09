@@ -17,7 +17,22 @@ local function safe_name(name)
 	return type(name) == "string" and name:match("^[%w_-]+$") ~= nil
 end
 
+local function root_only()
+	local ctx = disp.context
+	if ctx and ctx.authuser == "root" then
+		return true
+	end
+	http.status(403, "Forbidden")
+	return false
+end
+
 function action_run()
+	if not root_only() then return end
+	if http.getenv("REQUEST_METHOD") ~= "POST" then
+		http.status(405, "Method Not Allowed")
+		return
+	end
+	if not disp.test_post_security() then return end
 	local name = http.formvalue("name")
 	if safe_name(name) then
 		sys.exec("/usr/bin/scriptmgr run " .. util.shellquote(name) .. " manual >/dev/null 2>&1 &")
@@ -26,6 +41,7 @@ function action_run()
 end
 
 function action_log()
+	if not root_only() then return end
 	local name = http.formvalue("name")
 	local log = ""
 	if safe_name(name) then
