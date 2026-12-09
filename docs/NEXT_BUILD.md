@@ -12,6 +12,7 @@
 - 相关文件：`wrt_core/files/S20P-WIFI-YES/{usr/bin/scriptmgr,etc/init.d/scriptmgr,etc/hotplug.d/...,usr/lib/lua/luci/...}`；`sysupgrade.conf` 增加 `/etc/config/scriptmgr`、`/etc/scripts`。
 - **刷机后自动恢复（真机已验证）**：2026-12-09 真机反馈，刷入 v1.1.0 后自动恢复设置，设备直接启动，未出现需要手工救场的情况。下一版把“刷后自动恢复 + 服务自检”列为硬性验收项：WAN/LAN、Tailscale、frps、ttyd、OpenClash、标准 WOL、scriptmgr、备份/通知。
 - **P0 守护脚本（2026-12-09 真机已验证）**：DDNS 改为变化才更新（`force_update=0`）+ `ddns-health.sh`；新增 `service-watchdog.sh`（Tailscale/frps/ttyd/OpenClash/scriptmgr/cron/标准 WOL）和 `openclash-guard.sh`（配置快照 + 致命日志通知）。见 `docs/P0_GUARDS_20261209.md`。
+- **公网 LuCI（2026-12-09 真机已验证）**：`nginx-ssl` 只监听 8443，HTTPS + Basic Auth + fail2ban；dynv6 用 Let's Encrypt DNS-01（RSA/YR2 链），f3322 用 10 年自签证书（家宽 80/443 被封、3322 无 DNS API）；两个域名都过 Basic Auth/fail2ban。见 `docs/PUBLIC_LUCI_20261209.md`。
 
 历史记录（v1.0.2 → v1.1.0 梳理）：
 当前真机：ImmortalWRT SNAPSHOT `r0-2800922`，内核 `6.18.60`
@@ -202,7 +203,7 @@ owrt/files/etc/hotplug.d/iface/99-wanb-mwan3-route
 
 # 2. 检查 .config
 grep -E 'COMMIT_HASH|EXPECTED_KERNEL' wrt_core/compilecfg/S20P-WIFI-YES.ini
-grep -E 'CONFIG_PACKAGE_(quickstart|quickstart-netpolicy|tailscale|nlbwmon|igmpproxy|python3|smartmontools|curl|ca-bundle)' owrt/.config
+grep -E 'CONFIG_PACKAGE_(quickstart|quickstart-netpolicy|tailscale|nlbwmon|igmpproxy|python3|smartmontools|curl|ca-bundle|nginx-ssl|fail2ban|acme-acmesh|acme-acmesh-dnsapi|openssl-util)' owrt/.config
 
 # 3. 检查覆盖层没有旧文件
 find owrt/files -name '*wanb*' -o -name '*mwan3*'
@@ -216,6 +217,7 @@ find owrt/files -name '*wanb*' -o -name '*mwan3*'
 - 镜像名含 `supergateway_s20p`
 - manifest 含 `quickstart`、`quickstart-netpolicy`、`tailscale`、`nlbwmon`、`igmpproxy`、`python3`、`smartmontools`
 - rootfs 含新增脚本、`/www/iptv/iptv.m3u`、`/etc/init.d/ysp-live`
+- rootfs 含公网 LuCI：`/etc/nginx/conf.d/{00-http.conf,f3322.conf,luci-common.locations,luci-hsts.locations}`、`/usr/bin/luci-public-cert`、`/usr/bin/luci-f3322-cert`、`/usr/bin/luci-public-passwd`、`/etc/fail2ban/jail.d/luci.conf`、`/etc/uci-defaults/95-luci-public`
 - rootfs 不含 `99-wanb-mwan3-route`
 - `/etc/sysupgrade.conf` 含 P0-5 条目
 - `repo_flag` / 构建日志显示实际 checkout `2800922`
@@ -241,7 +243,9 @@ Docker     dockerd running，data-root /opt/docker
 nlbwmon    periods 有当前周期
 定时任务   crontab 含 iptvguard/netguard/channel_sync/epg_update/iptvcheck
 ysp-live   8767 监听，5 个频道可拉流（/opt/ysp 存在时）
-WAN 端口   8897 不再放行；3200/6881-6999 按需保留
+WAN 端口   8897 不再放行；3200/6881-6999 按需保留；公网只开 8443
+公网 LuCI  https://saldm.dynv6.net:8443 证书有效；https://saldm.f3322.net:8443 自签可继续；两者 401→200
+fail2ban   两个 jail active；错误 Basic Auth 5 次后 nftables drop 8443
 ```
 
 ## 7. 需要确认

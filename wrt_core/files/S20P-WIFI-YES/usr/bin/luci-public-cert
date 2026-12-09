@@ -1,0 +1,35 @@
+#!/bin/sh
+# Maintain a stable certificate pair for the public LuCI nginx server.
+# Prefer the ACME certificate; fall back to a self-signed certificate so nginx
+# can always start, even before the first issuance completes.
+
+DOMAIN=$(uci -q get acme.luci.domains | awk '{print $1}')
+[ -n "$DOMAIN" ] || DOMAIN=$(uci -q get ddns.myddns_dynv6_v4.domain)
+[ -n "$DOMAIN" ] || DOMAIN=$(uci -q get ddns.myddns_ipv6.domain)
+[ -n "$DOMAIN" ] || DOMAIN="LuCI"
+
+SRC_CERT="/etc/ssl/acme/$DOMAIN.fullchain.crt"
+SRC_KEY="/etc/ssl/acme/$DOMAIN.key"
+OUT_CERT="/etc/nginx/luci-public.crt"
+OUT_KEY="/etc/nginx/luci-public.key"
+
+mkdir -p /etc/nginx
+
+if [ -s "$SRC_CERT" ] && [ -s "$SRC_KEY" ]; then
+	cp -f "$SRC_CERT" "$OUT_CERT"
+	cp -f "$SRC_KEY" "$OUT_KEY"
+	chmod 644 "$OUT_CERT"
+	chmod 600 "$OUT_KEY"
+	exit 0
+fi
+
+if [ ! -s "$OUT_CERT" ] || [ ! -s "$OUT_KEY" ]; then
+	openssl req -x509 -newkey rsa:2048 -nodes -days 397 \
+		-subj "/CN=$DOMAIN" \
+		-keyout "$OUT_KEY" -out "$OUT_CERT" >/dev/null 2>&1
+	chmod 644 "$OUT_CERT"
+	chmod 600 "$OUT_KEY"
+	logger -t luci-public "Generated temporary self-signed certificate for $DOMAIN"
+fi
+
+exit 0

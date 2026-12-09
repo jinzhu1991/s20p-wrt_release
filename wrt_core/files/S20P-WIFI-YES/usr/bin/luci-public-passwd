@@ -1,0 +1,16 @@
+#!/bin/sh
+# Reset the public LuCI Basic Auth password.
+# Usage: luci-public-passwd [username]   (default: saldm-OWRT)
+
+USER="${1:-saldm-OWRT}"
+PW=$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 24)
+HASH=$(openssl passwd -apr1 "$PW")
+
+printf '%s:%s\n' "$USER" "$HASH" > /etc/nginx/luci.htpasswd
+chmod 600 /etc/nginx/luci.htpasswd
+
+printf '%s\n' "$PW" > /root/luci-public-password.txt
+chmod 600 /root/luci-public-password.txt
+
+echo "New Basic Auth password for $USER: $PW"
+echo "Saved to /root/luci-public-password.txt"

@@ -1,0 +1,27 @@
+#!/bin/sh
+# Long-lived self-signed certificate for the f3322.net fallback hostname.
+# 3322.net has no DNS API/TXT support and the ISP blocks ports 80/443, so a
+# public certificate cannot be issued for this name.
+#
+# Usage: luci-f3322-cert [domain]   (default: saldm.f3322.net)
+
+DOMAIN="${1:-saldm.f3322.net}"
+CERT=/etc/nginx/f3322.crt
+KEY=/etc/nginx/f3322.key
+
+if [ -s "$CERT" ] && [ -s "$KEY" ] &&
+	openssl x509 -in "$CERT" -noout -checkend 2592000 >/dev/null 2>&1 &&
+	openssl x509 -in "$CERT" -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:$DOMAIN"; then
+	exit 0
+fi
+
+mkdir -p /etc/nginx
+openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+	-subj "/CN=$DOMAIN" \
+	-addext "subjectAltName=DNS:$DOMAIN" \
+	-keyout "$KEY" -out "$CERT" >/dev/null 2>&1 || exit 1
+
+chmod 644 "$CERT"
+chmod 600 "$KEY"
+logger -t luci-public "Generated self-signed certificate for $DOMAIN"
+exit 0

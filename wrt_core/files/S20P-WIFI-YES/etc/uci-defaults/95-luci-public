@@ -1,0 +1,110 @@
+#!/bin/sh
+# First-boot setup for public LuCI: nginx TLS + Basic Auth + fail2ban + ACME.
+# Idempotent; safe to run again manually.
+
+# Locate the dynv6 DDNS domain/token (token is reused for DNS-01).
+DOMAIN=$(uci -q get ddns.myddns_dynv6_v4.domain)
+TOKEN=$(uci -q get ddns.myddns_dynv6_v4.username)
+[ -n "$DOMAIN" ] || DOMAIN=$(uci -q get ddns.myddns_ipv6.domain)
+[ -n "$TOKEN" ] || TOKEN=$(uci -q get ddns.myddns_ipv6.username)
+
+# nginx UCI: one TLS server on 8443, stable cert paths, no port-80 server.
+uci -q get nginx._lan >/dev/null 2>&1 || uci set nginx._lan=server
+uci set nginx.global=main
+uci set nginx.global.uci_enable='true'
+uci set nginx._lan.server_name='_lan'
+uci -q delete nginx._lan.uci_manage_ssl
+uci -q delete nginx._lan.listen
+uci add_list nginx._lan.listen='8443 ssl default_server'
+uci add_list nginx._lan.listen='[::]:8443 ssl default_server'
+uci -q delete nginx._lan.include
+uci add_list nginx._lan.include='conf.d/*.locations'
+uci set nginx._lan.ssl_certificate='/etc/nginx/luci-public.crt'
+uci set nginx._lan.ssl_certificate_key='/etc/nginx/luci-public.key'
+uci set nginx._lan.ssl_session_cache='shared:SSL:32k'
+uci set nginx._lan.ssl_session_timeout='64m'
+uci set nginx._lan.access_log='/var/log/nginx/luci-access.log combined'
+uci -q delete nginx._redirect2ssl
+uci commit nginx
+
+# Basic Auth password (per-device random, printed to /root/luci-public-password.txt).
+if [ ! -s /etc/nginx/luci.htpasswd ]; then
+	/usr/bin/luci-public-passwd >/dev/null 2>&1
+fi
+
+# ACME config from the dynv6 DDNS credentials.
+if [ -n "$DOMAIN" ] && [ -n "$TOKEN" ]; then
+	if ! uci -q get acme.luci >/dev/null 2>&1; then
+		for s in $(uci show acme 2>/dev/null | sed -n 's/^acme\.\([^.]*\)=cert$/\1/p'); do
+			uci -q delete "acme.$s"
+		done
+		uci -q get "acme.@acme[0]" >/dev/null 2>&1 || uci set "acme.@acme[0]=acme"
+		uci set acme.luci=cert
+		uci set acme.luci.enabled='1'
+		uci set acme.luci.staging='0'
+		uci add_list acme.luci.domains="$DOMAIN"
+		uci set acme.luci.validation_method='dns'
+		uci set acme.luci.dns='dns_dynv6'
+		uci set acme.luci.key_type='rsa2048'
+		uci set acme.luci.dns_wait='60'
+		uci add_list acme.luci.credentials="DYNV6_TOKEN=$TOKEN"
+		uci set "acme.@acme[0].account_email=admin@$DOMAIN"
+		uci commit acme
+	fi
+fi
+
+# Stable certificate (self-signed fallback until ACME completes).
+/usr/bin/luci-public-cert
+
+# f3322.net cannot get a public certificate; use a long-lived self-signed one.
+rm -f /etc/nginx/conf.d/luci.locations
+[ -f /etc/nginx/conf.d/00-http.conf ] || printf 'server_names_hash_bucket_size 64;\n' > /etc/nginx/conf.d/00-http.conf
+/usr/bin/luci-f3322-cert
+
+# Firewall rule for the public HTTPS port.
+found=0
+i=0
+while uci -q get "firewall.@rule[$i]" >/dev/null 2>&1; do
+	[ "$(uci -q get "firewall.@rule[$i].name")" = "Allow-LuCI-HTTPS" ] && found=1
+	i=$((i+1))
+done
+if [ "$found" = 0 ]; then
+	uci add firewall rule >/dev/null
+	uci set firewall.@rule[-1].name='Allow-LuCI-HTTPS'
+	uci set firewall.@rule[-1].src='wan'
+	uci set firewall.@rule[-1].proto='tcp'
+	uci set firewall.@rule[-1].dest_port='8443'
+	uci set firewall.@rule[-1].target='ACCEPT'
+	uci set firewall.@rule[-1].enabled='1'
+	uci commit firewall
+fi
+
+# Keep fail2ban out of the firewall reload hook: it must start after nginx
+# (S95 vs S80) so its log files already exist.
+i=0
+while uci -q get "firewall.@include[$i]" >/dev/null 2>&1; do
+	if [ "$(uci -q get "firewall.@include[$i].path")" = "/etc/firewall.fail2ban" ]; then
+		uci set "firewall.@include[$i].enabled=0"
+		uci commit firewall
+	fi
+	i=$((i+1))
+done
+
+# Daily cert refresh + nginx reload (acme hotplug also does this on renewal).
+CRON=/etc/crontabs/root
+touch "$CRON" 2>/dev/null
+add_line() {
+	grep -qF "$1" "$CRON" 2>/dev/null || printf '%s\n' "$1" >> "$CRON"
+}
+add_line '10 0 * * * /usr/bin/luci-public-cert && /etc/init.d/nginx reload # s20p-luci-cert'
+/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1
+
+/etc/init.d/nginx enable
+/etc/init.d/fail2ban enable
+/etc/init.d/acme enable
+
+# Apply now when the script is run on an already-booted system.
+/etc/init.d/nginx restart >/dev/null 2>&1
+/etc/init.d/fail2ban restart >/dev/null 2>&1
+
+exit 0
