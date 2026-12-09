@@ -42,6 +42,14 @@ for section in $(uci -q show "$CONF" 2>/dev/null | sed -n 's/^ddns\.\([^.]*\)=se
 	errfile="/var/run/ddns/$section.err"
 	ip=$(cat "$ipfile" 2>/dev/null | tr -d '\r\n')
 	err=$(head -c 240 "$errfile" 2>/dev/null | tr '\r\n' ' ')
+	# Prefer a fresh reading over the updater's cached .ip file: after a
+	# reboot/prefix rotation the cache lags the real address and would
+	# report a stale mismatch even though DNS already matches reality.
+	ip_script=$(cfg "$section" ip_script)
+	if [ -n "$ip_script" ] && [ -x "$ip_script" ]; then
+		fresh_ip=$("$ip_script" 2>/dev/null | tr -d '\r\n')
+		[ -n "$fresh_ip" ] && ip="$fresh_ip"
+	fi
 
 	if [ "$ipv6" = "1" ]; then
 		answer=$(nslookup -type=AAAA "$lookup" 2>/dev/null)
@@ -52,7 +60,11 @@ for section in $(uci -q show "$CONF" 2>/dev/null | sed -n 's/^ddns\.\([^.]*\)=se
 	addrs=$(printf '%s\n' "$answer" | awk '/^Address: /{print $2}' | grep -v '^100\.100\.100\.100$' | grep -v '^127\.0\.0\.1$' | grep -v '^::1$' | sort -u)
 	dns_list=$(printf '%s' "$addrs" | tr '\n' ' ')
 
-	if [ -n "$err" ]; then
+	if [ -n "$ip" ] && [ -n "$addrs" ] && printf '%s\n' "$addrs" | grep -qix "$ip"; then
+		# Record already matches the current address; a leftover .err from a
+		# transient failure during boot/rotation must not alarm.
+		status="ok"
+	elif [ -n "$err" ]; then
 		status="provider-error"
 	elif [ -z "$ip" ]; then
 		pidfile="/var/run/ddns/$section.pid"
