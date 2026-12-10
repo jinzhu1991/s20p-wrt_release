@@ -362,16 +362,6 @@ PY
         echo "Patched quickstart index.js diskman -> mini-diskmanager link"
     fi
 
-    # S20P: show system load on the quickstart System Info card. The upstream
-    # quickstart backend reports cpuUsage/temp/memory but no load average;
-    # append a small injector that fetches /proc/loadavg via the sysload
-    # controller (admin/services/sysload/card/summary) and adds a load fact
-    # next to uptime in both SystemInfo and SystemOverview renderings.
-    if [ -f "$qs_app" ] && ! grep -q 's20p-load-fact' "$qs_app"; then
-        cat "$BASE_PATH/files/S20P-WIFI-YES/usr/share/s20p/quickstart-load-inject.js" >> "$qs_app"
-        echo "Appended S20P quickstart load injection"
-    fi
-
     # S20P: explain ZRam size/algorithm in the system settings UI. The size
     # field is physical RAM occupied by the compressed cache (MB), with a
     # typical 2-3:1 ratio giving roughly 2-3x logical swap capacity.

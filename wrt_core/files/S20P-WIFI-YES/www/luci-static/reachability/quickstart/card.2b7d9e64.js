@@ -62,23 +62,6 @@ const CSS = `
 .qs-reach-card .site-copy span { color: var(--reach-muted); font-size: 9px; font-variant-numeric: tabular-nums; }
 .qs-reach-card .state { margin-left: auto; flex: none; color: var(--site); font-size: 9px; }
 .qs-reach-card .empty { display: flex; align-items: center; justify-content: center; min-height: 64px; border: 1px dashed var(--reach-line); border-radius: 8px; color: var(--reach-muted); font-size: 12px; }
-.qs-reach-card .conns { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--reach-line); border-radius: 9px; background: var(--reach-soft); }
-.qs-reach-card .conns-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.qs-reach-card .conns-title { font-size: 12px; font-weight: 600; }
-.qs-reach-card .conns-total { color: var(--reach-muted); font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.qs-reach-card .conns-total strong { color: inherit; font-size: 15px; line-height: 1; }
-.qs-reach-card .conns-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.qs-reach-card .conns-stat { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 2px; border-radius: 7px; background: rgba(127,127,127,.07); }
-.qs-reach-card .conns-stat span { font-size: 9px; color: var(--reach-muted); }
-.qs-reach-card .conns-stat strong { font-size: 14px; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.qs-reach-card .conns-list { display: flex; flex-direction: column; gap: 3px; }
-.qs-reach-card .conns-row { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
-.qs-reach-card .conns-row .ip { flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
-.qs-reach-card .conns-row .bar2 { flex: 1; height: 4px; border-radius: 999px; background: rgba(127,127,127,.15); overflow: hidden; }
-.qs-reach-card .conns-row .bar2 i { display: block; height: 100%; border-radius: 999px; background: var(--reach-accent); }
-.qs-reach-card .conns-row .cnt { flex: none; color: var(--reach-muted); font-size: 10px; }
-.qs-reach-card.summary .conns { padding: 6px 8px; }
-.qs-reach-card.summary .conns-row:nth-child(n+4) { display: none; }
 .qs-reach-card footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; color: var(--reach-muted); font-size: 10px; }
 .qs-reach-card footer .legend { display: flex; gap: 10px; }
 .qs-reach-card footer .legend i { display: inline-block; width: 5px; height: 5px; margin-right: 3px; border-radius: 50%; background: var(--reach-ok); }
@@ -138,7 +121,7 @@ export default defineComponent({
 
 	setup(props) {
 		const context = props.context;
-		const data = ref({ checkedAt: 0, interval: 300, sites: [], connections: null });
+		const data = ref({ checkedAt: 0, interval: 300, sites: [] });
 		const editing = ref(false);
 		const draft = ref([]);
 		const saving = ref(false);
@@ -156,8 +139,7 @@ export default defineComponent({
 				data.value = {
 					checkedAt: Number(result.checkedAt) || 0,
 					interval: Number.isFinite(interval) ? interval : 300,
-					sites: Array.isArray(result.sites) ? result.sites : [],
-					connections: (result.connections && typeof result.connections === 'object') ? result.connections : null
+					sites: Array.isArray(result.sites) ? result.sites : []
 				};
 			} catch (e) {
 				// Keep the last good result while the probe is restarting.
@@ -266,7 +248,7 @@ export default defineComponent({
 			editorError.value = '';
 			try {
 				await context.request('/refresh', { method: 'POST' });
-				data.value = { checkedAt: 0, interval: data.value.interval || 300, sites: [], connections: data.value.connections };
+				data.value = { checkedAt: 0, interval: data.value.interval || 300, sites: [] };
 				await load();
 			} catch (e) {
 				editorError.value = '刷新失败，请重试';
@@ -363,30 +345,6 @@ export default defineComponent({
 				h('div', { class: 'empty' }, checking ? '正在检测站点可达性…' : (intervalSeconds <= 0 ? '自动刷新已关闭，点击“刷新”检测' : '暂无结果'))
 			];
 
-			const conns = data.value.connections;
-			const connTop = (conns && Array.isArray(conns.top)) ? conns.top : [];
-			const connMax = connTop.length ? (connTop[0].count || 1) : 1;
-			const connSection = h('div', { class: 'conns' }, [
-				h('div', { class: 'conns-top' }, [
-					h('span', { class: 'conns-title' }, '网络连接'),
-					h('span', { class: 'conns-total' }, conns ? [h('strong', {}, String(conns.total || 0)), ' 条实时连接'] : '统计中…')
-				]),
-				conns ? h('div', { class: 'conns-stats' }, [
-					h('div', { class: 'conns-stat' }, [h('span', {}, '已建立'), h('strong', {}, String(conns.established || 0))]),
-					h('div', { class: 'conns-stat' }, [h('span', {}, 'TCP'), h('strong', {}, String(conns.tcp || 0))]),
-					h('div', { class: 'conns-stat' }, [h('span', {}, 'UDP'), h('strong', {}, String(conns.udp || 0))])
-				]) : null,
-				connTop.length ? h('div', { class: 'conns-list' }, connTop.map(function(entry) {
-					return h('div', { class: 'conns-row', title: entry.ip }, [
-						h('span', { class: 'ip' }, entry.ip),
-						h('span', { class: 'bar2' }, [
-							h('i', { style: 'width:' + Math.max(4, Math.round((entry.count || 0) / connMax * 100)) + '%' })
-						]),
-						h('span', { class: 'cnt' }, String(entry.count || 0))
-					]);
-				})) : null
-			]);
-
 			const editor = editing.value ? h('div', { class: 'editor' }, [
 				h('div', { class: 'editor-head' }, [
 					h('strong', {}, '编辑测试站点'),
@@ -438,7 +396,6 @@ export default defineComponent({
 				header,
 				summary,
 				h('div', { class: 'sites' }, body),
-				connSection,
 				h('footer', {}, [
 					h('span', {}, intervalSeconds <= 0 ? '自动刷新已关闭 · 点击“刷新”手动检测' : (stale ? '首次检测约需几秒 · 每 ' + intervalLabel + ' 更新' : '每 ' + intervalLabel + ' 自动检测 · 5 秒刷新显示')),
 					h('span', { class: 'legend' }, [
