@@ -1,13 +1,13 @@
 #!/bin/sh
-# Long-lived self-signed certificate for the f3322.net fallback hostname.
+# Long-lived self-signed certificate for the backup.net fallback hostname.
 # 3322.net has no DNS API/TXT support and the ISP blocks ports 80/443, so a
 # public certificate cannot be issued for this name.
 #
-# Usage: luci-f3322-cert [domain]   (default: saldm.f3322.net)
+# Usage: luci-backup-cert [domain]   (default: backup.example.com)
 
-DOMAIN="${1:-saldm.f3322.net}"
-CERT=/etc/nginx/f3322.crt
-KEY=/etc/nginx/f3322.key
+DOMAIN="${1:-backup.example.com}"
+CERT=/etc/nginx/backup.crt
+KEY=/etc/nginx/backup.key
 
 if [ -s "$CERT" ] && [ -s "$KEY" ] &&
 	openssl x509 -in "$CERT" -noout -checkend 2592000 >/dev/null 2>&1 &&

@@ -2,11 +2,11 @@
 # First-boot setup for public LuCI: nginx TLS + Basic Auth + fail2ban + ACME.
 # Idempotent; safe to run again manually.
 
-# Locate a matching dynv6 DDNS domain/token pair. Never mix credentials from
+# Locate a matching primary DDNS domain/token pair. Never mix credentials from
 # different DDNS sections and never use the package's placeholder values.
 DOMAIN=""
 TOKEN=""
-for section in myddns_dynv6_v4 myddns_ipv6; do
+for section in myddns_primary_v4 myddns_ipv6; do
 	d=$(uci -q get "ddns.$section.domain")
 	t=$(uci -q get "ddns.$section.username")
 	case "$d" in ''|*yourhost*|*example.com*) continue ;; esac
@@ -41,7 +41,7 @@ if [ ! -s /etc/nginx/luci.htpasswd ]; then
 	/usr/bin/luci-public-passwd >/dev/null 2>&1
 fi
 
-# ACME config from the dynv6 DDNS credentials. Manage only acme.luci; never
+# ACME config from the primary DDNS credentials. Manage only acme.luci; never
 # delete unrelated certificate sections owned by the user.
 if [ -n "$DOMAIN" ] && [ -n "$TOKEN" ]; then
 	uci -q get acme.luci >/dev/null 2>&1 || uci set acme.luci=cert
@@ -51,7 +51,7 @@ if [ -n "$DOMAIN" ] && [ -n "$TOKEN" ]; then
 	uci -q delete acme.luci.domains
 	uci add_list acme.luci.domains="$DOMAIN"
 	uci set acme.luci.validation_method='dns'
-	uci set acme.luci.dns='dns_dynv6'
+	uci set acme.luci.dns='dns_primary'
 	uci set acme.luci.key_type='rsa2048'
 	uci set acme.luci.dns_wait='60'
 	uci -q delete acme.luci.credentials
@@ -64,14 +64,14 @@ fi
 # Stable certificate (self-signed fallback until ACME completes).
 /usr/bin/luci-public-cert || exit 1
 
-# f3322.net cannot get a public certificate; use a long-lived self-signed one.
+# backup.net cannot get a public certificate; use a long-lived self-signed one.
 # Remove the abandoned 8444 FastNet proxy if upgrading from an earlier build.
 rm -f /etc/nginx/conf.d/luci.locations \
 	/etc/nginx/conf.d/fastnet.conf \
 	/etc/nginx/conf.d/fastnet-proxy.inc \
 	/usr/bin/luci-fastnet-cert
 [ -f /etc/nginx/conf.d/00-http.conf ] || printf 'server_names_hash_bucket_size 64;\n' > /etc/nginx/conf.d/00-http.conf
-/usr/bin/luci-f3322-cert || exit 1
+/usr/bin/luci-backup-cert || exit 1
 /usr/bin/luci-lan-cert || exit 1
 
 # Firewall rule for the public HTTPS port.
@@ -130,7 +130,7 @@ add_line() {
 	grep -qF "$1" "$CRON" 2>/dev/null || printf '%s\n' "$1" >> "$CRON"
 }
 sed -i '\|# s20p-luci-cert$|d' "$CRON" 2>/dev/null || true
-add_line '10 0 * * * /usr/bin/luci-public-cert && /usr/bin/luci-f3322-cert && /usr/bin/luci-lan-cert && /etc/init.d/nginx reload # s20p-luci-cert'
+add_line '10 0 * * * /usr/bin/luci-public-cert && /usr/bin/luci-backup-cert && /usr/bin/luci-lan-cert && /etc/init.d/nginx reload # s20p-luci-cert'
 add_line '*/15 * * * * /usr/bin/luci-log-rotate # s20p-luci-log'
 /etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1
 

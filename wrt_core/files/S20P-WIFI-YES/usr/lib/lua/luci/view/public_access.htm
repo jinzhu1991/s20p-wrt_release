@@ -29,12 +29,12 @@
 
 <div class="cbi-section">
 	<h3>证书</h3>
-	<h4>dynv6（Let's Encrypt，自动续期）</h4>
-	<pre style="white-space:pre-wrap;"><%=esc(dynv6_cert)%></pre>
-	<h4>f3322（自签，浏览器会提示一次）</h4>
-	<pre style="white-space:pre-wrap;"><%=esc(f3322_cert)%></pre>
+	<h4>primary（Let's Encrypt，自动续期）</h4>
+	<pre style="white-space:pre-wrap;"><%=esc(primary_cert)%></pre>
+	<h4>backup（自签，浏览器会提示一次）</h4>
+	<pre style="white-space:pre-wrap;"><%=esc(backup_cert)%></pre>
 	<div class="cbi-page-actions">
-		<form method="post" action="<%=url('admin/services/public_access')%>" style="display:inline;" onsubmit="return confirm('立即检查并续期 dynv6 证书？后台执行，约 1-2 分钟。');">
+		<form method="post" action="<%=url('admin/services/public_access')%>" style="display:inline;" onsubmit="return confirm('立即检查并续期 primary 证书？后台执行，约 1-2 分钟。');">
 			<input type="hidden" name="token" value="<%=token or ''%>" />
 			<button class="cbi-button cbi-button-apply" type="submit" name="action" value="acme_renew">立即检查续期</button>
 		</form>
@@ -89,7 +89,7 @@
 
 <div class="cbi-section">
 	<h3>Basic Auth</h3>
-	<p>用户名 <code>saldm-OWRT</code>；密码保存在 <code>/root/luci-public-password.txt</code>（600）。</p>
+	<p>用户名 <code>admin</code>；密码保存在 <code>/root/luci-public-password.txt</code>（600）。</p>
 	<form method="post" action="<%=url('admin/services/public_access')%>" onsubmit="return confirm('生成新的 Basic Auth 密码？旧密码会立即失效。');">
 		<input type="hidden" name="token" value="<%=token or ''%>" />
 		<button class="cbi-button cbi-button-reset" type="submit" name="action" value="reset_auth">重置 Basic Auth 密码</button>

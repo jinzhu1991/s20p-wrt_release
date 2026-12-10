@@ -1,8 +1,8 @@
 #!/bin/sh
 # Reset the public LuCI Basic Auth password.
-# Usage: luci-public-passwd [username]   (default: saldm-OWRT)
+# Usage: luci-public-passwd [username]   (default: admin)
 
-USER="${1:-saldm-OWRT}"
+USER="${1:-admin}"
 PW=$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 24)
 HASH=$(printf '%s\n' "$PW" | openssl passwd -apr1 -stdin) || exit 1
 

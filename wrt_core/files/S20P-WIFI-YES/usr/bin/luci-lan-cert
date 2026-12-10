@@ -1,7 +1,7 @@
 #!/bin/sh
 # Self-signed certificate for the default (LAN/Tailscale-name) 8443 server.
 # Covers the LAN IP and local hostnames so LAN HTTPS embedding (FastNet)
-# does not present the public dynv6 certificate.
+# does not present the public primary certificate.
 CERT=/etc/nginx/lan.crt
 KEY=/etc/nginx/lan.key
 

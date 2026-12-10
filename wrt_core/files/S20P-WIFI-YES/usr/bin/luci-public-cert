@@ -4,7 +4,7 @@
 # can always start, even before the first issuance completes.
 
 DOMAIN=$(uci -q get acme.luci.domains | awk '{print $1}')
-[ -n "$DOMAIN" ] || DOMAIN=$(uci -q get ddns.myddns_dynv6_v4.domain)
+[ -n "$DOMAIN" ] || DOMAIN=$(uci -q get ddns.myddns_primary_v4.domain)
 [ -n "$DOMAIN" ] || DOMAIN=$(uci -q get ddns.myddns_ipv6.domain)
 [ -n "$DOMAIN" ] || DOMAIN="LuCI"
 
