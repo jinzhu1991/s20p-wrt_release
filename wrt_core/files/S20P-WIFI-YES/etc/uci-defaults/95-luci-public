@@ -23,8 +23,8 @@ uci set nginx.global.uci_enable='true'
 uci set nginx._lan.server_name='_lan'
 uci -q delete nginx._lan.uci_manage_ssl
 uci -q delete nginx._lan.listen
-uci add_list nginx._lan.listen='8443 ssl default_server'
-uci add_list nginx._lan.listen='[::]:8443 ssl default_server'
+uci add_list nginx._lan.listen='8443 ssl'
+uci add_list nginx._lan.listen='[::]:8443 ssl'
 uci -q delete nginx._lan.include
 uci add_list nginx._lan.include='conf.d/luci-common.locations'
 uci set nginx._lan.ssl_certificate='/etc/nginx/lan.crt'
