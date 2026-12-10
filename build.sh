@@ -686,7 +686,7 @@ verify_honk_config .config "$HONK_PACKAGES_ENABLED"
 if [[ "$Dev" == "S20P-WIFI-YES" ]]; then
     required_s20p_packages=(
         docker luci-app-store luci-app-openclash tailscale frps ddnsto aria2
-        hd-idle nlbwmon luci-app-taskplan smartdns udpxy igmpproxy
+        hd-idle nlbwmon luci-app-taskplan smartdns udpxy
         luci-app-wol etherwake nginx-ssl fail2ban acme-acmesh acme-acmesh-dnsapi
         app-meta-fastnet lucky zram-swap
     )

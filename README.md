@@ -25,7 +25,7 @@
 - tailscale、frp/frps、ddnsto、easytier、lucky
 - ddns-scripts + luci-app-ddns，脚本固定优先读取 `pppoe-wan`
 - 单 WAN（mwan3/双拨已移除；未来 USB 移动 PoE 再单独评估）
-- smartdns、udpxy、igmpproxy
+- smartdns、udpxy（组播转单播，IPTV 走 udpxy；不装 igmpproxy）
 - aria2、hd-idle、nlbwmon、taskplan
 
 已移除/不启用：

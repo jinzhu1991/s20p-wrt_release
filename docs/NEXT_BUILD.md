@@ -4,7 +4,7 @@
 
 ## 2026-12-10 运行时修复（已部署真机，待并入下一次构建）
 
-- **igmpproxy 默认关闭（P0）**：路由器 IPTV 走 udpxy 组播转单播（udpxy 自己在 pppoe-iptv 上订组），不需要下游 IGMP 代理；igmpproxy 在 br-lan 监听下游加入时，Fnos 的 SSDP/mDNS 短命路由过期删除会触发 igmpproxy 0.4 段错误（rc=139）反复重启。改为默认停用 igmpproxy + igmpproxy-guard 并删除 iface 热插拔复活脚本；包保留供手动启用（包装脚本 `igmpproxy-wrap.sh` 记录退出码）。真机验证：停用状态下 udpxy 拉流 200、9 秒 10.2MB。见 `95-igmpproxy-default-off`。
+- **移除 igmpproxy 组件**：路由器 IPTV 走 udpxy 组播转单播（udpxy 自己在 pppoe-iptv 上订组），下游 IGMP 代理完全多余；igmpproxy 在 br-lan 监听下游加入时，Fnos 的 SSDP/mDNS 短命路由过期删除会触发 igmpproxy 0.4 段错误（rc=139）反复重启，且无任何业务收益。已从 deconfig、build.sh 必需包校验、README、overlay 中移除 igmpproxy/igmpproxy-guard 及其 uci-defaults/hotplug/init/wrapper 文件。真机验证：停用状态下 udpxy 拉流 200、9 秒 13.3MB。如将来需要直接组播客户端，再手动装包。
 - **channel_sync Fake-IP 误拒修复**：系统解析经 Clash Fake-IP 返回 198.18/15，脚本公网地址校验误拒全部源。改为经公共 DNS（223.5.5.5/119.29.29.29）取真实地址校验，并用 curl `--resolve` 钉住校验过的 IP（同时消除 TOCTOU）。真机验证：两源返回真实 Cloudflare/Fastly 地址且放行，私网地址仍拒绝。
 - **DDNS 告警合并去重**：provider-error 与 dns-mismatch 在 IPv6 前缀轮换时交替出现，按状态变化逐次通知刷屏。非 ok 状态合并为同一故障期，仅故障期开始与每 6 小时重发通知（状态文件仍逐次记录）。
 - **Samba 让出主浏览器**：路由器 nmbd 与 Fnos 抢 `WORKGROUP<1d>`（模板注入 `local/domain/preferred master = no`，`94-samba-master-off`）；nmbd 保留自身名字注册，Fnos 为唯一主浏览器，双方共享可用。
