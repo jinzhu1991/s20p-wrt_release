@@ -177,20 +177,20 @@ Padavan 的 DDNS 是“一个提供商一个脚本”，例如：
 
 - `ip_source=script` + `/etc/ddns/get_v4.sh` / `get_v6.sh`
 - IPv6、多个 service、重试、日志、`lookup_host` 比较
-- 3322.org 和 dynv6.com 的 provider JSON
+- <ddns-provider-a>.org 和 <ddns-provider-b>.com 的 provider JSON
 
 当前配置里值得改的点：
 
-1. **IPv4 3322 的 `force_update=1` 且 `force_unit=minutes`、`force_interval=12`**
+1. **IPv4 <ddns-provider-a> 的 `force_update=1` 且 `force_unit=minutes`、`force_interval=12`**
    - 每 12 分钟强制更新一次，即使 IP 没变
    - Padavan 是“变化才更新”
    - 建议改成 `force_update=0`，保留 `check_interval=10~30` 分钟；需要时再加长周期强制刷新
 
-2. **IPv6 dynv6 也开了 `force_update=1`**
+2. **IPv6 <ddns-provider-b> 也开了 `force_update=1`**
    - 12 小时一次不算激进，但也可以改成 0
    - 日志里出现过 `Updating IP at DDNS provider failed - starting retry`，目前记录已匹配，说明是瞬时失败/重试；建议加失败通知
 
-3. **dynv6 同时有 v4 和 v6 两个 section**
+3. **<ddns-provider-b> 同时有 v4 和 v6 两个 section**
    - 确认是否都需要；不需要的删掉，减少 API 调用
 
 4. **日志**
@@ -200,7 +200,7 @@ Padavan 的 DDNS 是“一个提供商一个脚本”，例如：
 5. **通知**
    - 我们有 `notify.sh`；可以加一个 DDNS 健康检查模板，检查 `/var/run/ddns/*.err`、`*.update` 和 `logread`，失败时推送
 
-结论：**DDNS 不换 ddns-scripts，保留标准实现；把 `force_update` 降下来，补失败通知和 IPv6 检查。** 不建议为了 dynv6 单独引入 ddns-go，除非后续要多提供商 Web UI。
+结论：**DDNS 不换 ddns-scripts，保留标准实现；把 `force_update` 降下来，补失败通知和 IPv6 检查。** 不建议为了 <ddns-provider-b> 单独引入 ddns-go，除非后续要多提供商 Web UI。
 
 ## 对 scriptmgr 的下一步建议
 

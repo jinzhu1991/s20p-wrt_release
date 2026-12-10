@@ -223,7 +223,7 @@ virtualhere
 - Tailscale：官方 1.104.6
 - frps：0.70.1；DDNSTO：已配置
 - DNS：SmartDNS + OpenClash fake-ip；AdGuardHome 按需
-- DDNS：ddns-scripts 2.8.7 + 3322/dynv6
+- DDNS：ddns-scripts 2.8.7 + <ddns-provider-a>/<ddns-provider-b>
 - 文件/NAS/下载：Docker、Samba、aria2、LinkEase/iStore
 - 终端：ttyd；WOL：标准 WOL + etherwake
 - 自定义脚本/触发器：scriptmgr
@@ -231,7 +231,7 @@ virtualhere
 ### 值得补的能力
 
 1. **服务看门狗**（参考 `sh_opt_script_check.sh`）：定时检查 Tailscale/frps/ttyd/OpenClash/标准 WOL/scriptmgr，异常 logger + 可选重启。
-2. **DDNS 变化才更新 + 失败通知**（参考 DDNS 系列）：当前 3322 的 `force_update=1` 每 12 分钟强制更新，应改为变化才更新；dynv6 IPv6 加健康检查。
+2. **DDNS 变化才更新 + 失败通知**（参考 DDNS 系列）：当前 <ddns-provider-a> 的 `force_update=1` 每 12 分钟强制更新，应改为变化才更新；<ddns-provider-b> IPv6 加健康检查。
 3. **Clash 运维增强**（参考 `Sh10_clash.sh`）：配置变更前备份、启动前 `clash -t` 校验、更新/重启失败通知；OpenClash 已有大部分。
 4. **脚本模板库**（本地，不放线上）：备份、WAN 检测、WOL、服务自检、USB 通知、开机延迟任务。
 5. **通知模板**：Telegram、Gotify、微信推送（参考 `Sh50_tg_bot.sh`、`Sh86_go_tify.sh`、`Sh45_wx_send.sh`），复用现有 `notify.sh`。
@@ -258,7 +258,7 @@ virtualhere
 
 **P0（2026-12-09 已真机落地）**
 
-- DDNS：3322 `force_update=0`；dynv6 IPv6 健康检查 + 失败通知（`ddns-health.sh`）。
+- DDNS：<ddns-provider-a> `force_update=0`；<ddns-provider-b> IPv6 健康检查 + 失败通知（`ddns-health.sh`）。
 - 服务看门狗：Tailscale/frps/ttyd/OpenClash/WOL/scriptmgr/cron（`service-watchdog.sh`）。
 - Clash：配置快照 + 重启失败通知（`openclash-guard.sh`，不替换 OpenClash）。
 

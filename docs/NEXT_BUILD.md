@@ -20,7 +20,7 @@
 - 相关文件：`wrt_core/files/S20P-WIFI-YES/{usr/bin/scriptmgr,etc/init.d/scriptmgr,etc/hotplug.d/...,usr/lib/lua/luci/...}`；`sysupgrade.conf` 增加 `/etc/config/scriptmgr`、`/etc/scripts`。
 - **刷机后自动恢复（真机已验证）**：2026-12-09 真机反馈，刷入 v1.1.0 后自动恢复设置，设备直接启动，未出现需要手工救场的情况。下一版把“刷后自动恢复 + 服务自检”列为硬性验收项：WAN/LAN、Tailscale、frps、ttyd、OpenClash、标准 WOL、scriptmgr、备份/通知。
 - **P0 守护脚本（2026-12-09 真机已验证）**：DDNS 改为变化才更新（`force_update=0`）+ `ddns-health.sh`；新增 `service-watchdog.sh`（Tailscale/frps/ttyd/OpenClash/scriptmgr/cron/标准 WOL）和 `openclash-guard.sh`（配置快照 + 致命日志通知）。见 `docs/P0_GUARDS_20261209.md`。
-- **公网 LuCI（2026-12-09 真机已验证）**：`nginx-ssl` 只监听 8443，HTTPS + Basic Auth + fail2ban；dynv6 用 Let's Encrypt DNS-01（RSA/YR2 链），f3322 用 10 年自签证书（家宽 80/443 被封、3322 无 DNS API）；两个域名都过 Basic Auth/fail2ban。见 `docs/PUBLIC_LUCI_20261209.md`。
+- **公网 LuCI（2026-12-09 真机已验证）**：`nginx-ssl` 只监听 8443，HTTPS + Basic Auth + fail2ban；<ddns-provider-b> 用 Let's Encrypt DNS-01（RSA/YR2 链），<ddns-provider-a> 用 10 年自签证书（家宽 80/443 被封、3322 无 DNS API）；两个域名都过 Basic Auth/fail2ban。见 `docs/PUBLIC_LUCI_20261209.md`。
 - **FastNet 预装 + 8443 同源嵌入（2026-12-09 真机已验证）**：FastNet 0.8.10 二进制构建时从 KoolCenter 下载并 SHA256 校验；LuCI 页面、QuickStart 卡片、nginx 8443 同源 location 进 overlay。FastNet 只监听 `127.0.0.1:3200`，首页测速 iframe 走 `https://host:8443/webui/`，不新增 8444、不开放 3200；FastNet 路径仅 LAN/Tailscale，公网 LuCI 不受影响。见 `docs/PUBLIC_LUCI_20261209.md`。
 - **稳定性修订（2026-12-09 已部署真机，待下一版构建）**：
   - 备份、恢复、USB 切换、安全重启共用维护锁；Cron 写入串行化。
@@ -237,7 +237,7 @@ find owrt/files -name '*wanb*' -o -name '*mwan3*'
 - 镜像名含 `supergateway_s20p`
 - manifest 含 `quickstart`、`quickstart-netpolicy`、`tailscale`、`nlbwmon`、`igmpproxy`、`python3`、`smartmontools`
 - rootfs 含新增脚本、`/www/iptv/iptv.m3u`、`/etc/init.d/ysp-live`
-- rootfs 含公网 LuCI：`/etc/nginx/conf.d/{00-http.conf,f3322.conf,luci-common.locations,luci-hsts.locations}`、`/usr/bin/luci-public-cert`、`/usr/bin/luci-f3322-cert`、`/usr/bin/luci-public-passwd`、`/etc/fail2ban/jail.d/luci.conf`、`/etc/uci-defaults/95-luci-public`
+- rootfs 含公网 LuCI：`/etc/nginx/conf.d/{00-http.conf,<ddns-provider-a>.conf,luci-common.locations,luci-hsts.locations}`、`/usr/bin/luci-public-cert`、`/usr/bin/luci-<ddns-provider-a>-cert`、`/usr/bin/luci-public-passwd`、`/etc/fail2ban/jail.d/luci.conf`、`/etc/uci-defaults/95-luci-public`
 - rootfs 含 FastNet：`/usr/sbin/FastNet`（构建时下载）、`/etc/init.d/fastnet`、`/etc/config/fastnet`（host=127.0.0.1）、`/usr/lib/lua/luci/controller/fastnet.lua`、`/usr/lib/lua/luci/model/fastnet/card.lua`、`/usr/share/fastnet/quickstart/fastnet.json`、`/www/luci-static/fastnet/quickstart/*`、`/etc/nginx/conf.d/luci-common.locations`（8443 同源 FastNet location）
 - rootfs 不含 `99-wanb-mwan3-route`
 - `/etc/sysupgrade.conf` 含 P0-5 条目

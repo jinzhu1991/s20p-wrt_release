@@ -143,9 +143,9 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 ## B-007 DDNS 更新持续失败（2026-12-04 巡检）
 
-- `myddns_ipv4`（3322.org）和 `myddns_dynv6_v4` / `myddns_ipv6`（dynv6.com）每 10 分钟报 `Updating IP at DDNS provider failed`。
+- `myddns_ipv4`（<ddns-provider-a>.org）和 `myddns_<ddns-provider-b>_v4` / `myddns_ipv6`（<ddns-provider-b>.com）每 10 分钟报 `Updating IP at DDNS provider failed`。
 - 本机 `/etc/ddns/get_v4.sh` 返回 `1.83.96.42`，`get_v6.sh` 返回 `240e:...`，IP 获取正常；问题在 provider 凭据/更新 URL/域名状态。
-- 2026-12-04 17:xx 复核：`/var/log/ddns` 显示更新其实成功（3322 返回 `good 1.83.96.42`，dynv6 返回 `addresses updated`）；warning 来自双 WAN/重拨后本地 DNS 仍返回旧 IP。当前 `nslookup` 公私网都已回到 `1.83.96.42`。
+- 2026-12-04 17:xx 复核：`/var/log/ddns` 显示更新其实成功（<ddns-provider-a> 返回 `good 1.83.96.42`，<ddns-provider-b> 返回 `addresses updated`）；warning 来自双 WAN/重拨后本地 DNS 仍返回旧 IP。当前 `nslookup` 公私网都已回到 `1.83.96.42`。
 - 2026-12-07 决定：`ddns-scripts` 升级到 **2.8.7**（本地覆盖包 `wrt_core/packages/ddns-scripts`，构建时替换 feed）；`/etc/ddns/get_v4.sh`、`get_v6.sh` 保留为**手动可选脚本源**，默认 `ip_source=network`（`wan`/`wan6`）不变。说明见 `docs/DDNS.md`。
 - warning 处理：provider 本身不需要改；重拨后本地 DNS 仍旧属环境现象，可延长 check/force interval，非阻塞。
 
@@ -414,12 +414,12 @@ USB 控制器   usb@11200000（xhci-mtk）
 - **目标**：公网只开 8443，LuCI 必须 HTTPS + Basic Auth + fail2ban；LAN/Tailscale/SSH 不受影响。
 - **实现**：
   - `nginx-ssl` 监听 8443，反代 `127.0.0.1:80` uhttpd/LuCI；
-  - dynv6：ACME DNS-01，Let's Encrypt RSA 证书（`YR2 ← Root YR ← ISRG Root X1`），自动续期；
-  - f3322：家宽 80/443 被封、3322 无 CNAME/TXT/AAAA，使用 10 年自签证书；
+  - <ddns-provider-b>：ACME DNS-01，Let's Encrypt RSA 证书（`YR2 ← Root YR ← ISRG Root X1`），自动续期；
+  - f<ddns-provider-a>：家宽 80/443 被封、<ddns-provider-a> 无 CNAME/TXT/AAAA，使用 10 年自签证书；
   - Basic Auth 用户 `<basic-auth-user>`，密码在 `/root/luci-public-password.txt`；
   - fail2ban 两个 jail（Basic Auth 401、LuCI 登录 403），nftables 只 drop 8443。
-- **文件**：`docs/PUBLIC_LUCI_20261209.md`、`wrt_core/files/S20P-WIFI-YES/etc/nginx/**`、`etc/fail2ban/**`、`usr/bin/luci-public-cert`、`usr/bin/luci-f3322-cert`、`usr/bin/luci-public-passwd`、`etc/uci-defaults/95-luci-public`。
-- **验证**：dynv6 证书链校验 0；f3322 自签 SAN 正确；两域名 401/200；LuCI 登录 302→200；fail2ban-regex 匹配；fw4 reload 后封禁保留。
+- **文件**：`docs/PUBLIC_LUCI_20261209.md`、`wrt_core/files/S20P-WIFI-YES/etc/nginx/**`、`etc/fail2ban/**`、`usr/bin/luci-public-cert`、`usr/bin/luci-f<ddns-provider-a>-cert`、`usr/bin/luci-public-passwd`、`etc/uci-defaults/95-luci-public`。
+- **验证**：<ddns-provider-b> 证书链校验 0；f<ddns-provider-a> 自签 SAN 正确；两域名 401/200；LuCI 登录 302→200；fail2ban-regex 匹配；fw4 reload 后封禁保留。
 - **限制**：DDNSTO 仍是另一条入口，不受本方案保护；如要求唯一入口需停用 DDNSTO。
 
 ---
@@ -437,7 +437,7 @@ USB 控制器   usb@11200000（xhci-mtk）
 - **预装**：FastNet 0.8.10 二进制构建时从 KoolCenter 下载并 SHA256 校验；LuCI/Card/init/config/8443 location 进 overlay；不启用 LinkEase 服务。
 - **文件**：`docs/PUBLIC_LUCI_20261209.md`、`build.sh`（prepare_fastnet_binary）、`etc/nginx/conf.d/luci-common.locations`、`usr/lib/lua/luci/{controller/fastnet.lua,model/cbi/fastnet.lua,model/fastnet/card.lua,view/fastnet/status.htm}`、`usr/share/fastnet/**`、`www/luci-static/fastnet/**`、`etc/uci-defaults/{95-luci-public,96-fastnet-https-card,99-fastnet}`。
 - **验证**：Tailscale 源访问 8443 `/webui/`、`/api/nat` 均 200；公网源 LuCI 200、`/webui/` 403；8444/3200 公网不可连；embed JSON 返回 8443 同源 URL；FastNet 仅 `127.0.0.1:3200` 监听。
-- **限制**：公网登录不提供测速；f3322 复用 8443 自签证书，首次需接受警告。
+- **限制**：公网登录不提供测速；f<ddns-provider-a> 复用 8443 自签证书，首次需接受警告。
 
 ---
 

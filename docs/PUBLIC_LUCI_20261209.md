@@ -23,16 +23,16 @@ Internet
 ```
 
 - `uhttpd` 继续只监听 80，WAN 不放 80/443。
-- 默认服务器（IP/Tailscale 名访问）用 LAN 自签证书（SAN 含 `192.168.100.1` 与本机名，`luci-lan-cert` 生成），dynv6 专属服务器保留 LE 证书；LAN/Tailscale/loopback 来源由 nginx `geo` 跳过 Basic Auth（公网仍强制），LuCI 登录不受影响。LAN IP 首次访问需点一次“继续访问”接受自签证书，之后 FastNet 同源 iframe 不再重复登录。
+- 默认服务器（IP/Tailscale 名访问）用 LAN 自签证书（SAN 含 `192.168.100.1` 与本机名，`luci-lan-cert` 生成），<ddns-provider-b> 专属服务器保留 LE 证书；LAN/Tailscale/loopback 来源由 nginx `geo` 跳过 Basic Auth（公网仍强制），LuCI 登录不受影响。LAN IP 首次访问需点一次“继续访问”接受自签证书，之后 FastNet 同源 iframe 不再重复登录。
 - 公网防火墙只有 8443/tcp；22/7681/9090/9080 均不公网。
 - DDNSTO 仍在运行，是另一条入口，不受本方案 Basic Auth/fail2ban 保护；如要求“唯一公网入口”，需单独停用 DDNSTO。
 
 ## 域名与证书
 
-### dynv6（干净 HTTPS / 自动续期）
+### <ddns-provider-b>（干净 HTTPS / 自动续期）
 
 - 域名：`<ddns-primary>`
-- 校验：DNS-01，复用 `/etc/config/ddns` 里的 dynv6 token。
+- 校验：DNS-01，复用 `/etc/config/ddns` 里的 <ddns-provider-b> token。
 - 证书：Let's Encrypt，当前 **RSA 2048**，链 `YR2 ← Root YR ← ISRG Root X1`。
 - 续期：
   - cron：`0 0 * * * /etc/init.d/acme renew`
@@ -41,7 +41,7 @@ Internet
 - 为什么用 RSA：2026 年 Let's Encrypt 默认 EC 证书走新的 Generation Y 根（`YE2 ← Root YE`），部分 Firefox 不信任；RSA 走 `YR2 ← Root YR ← ISRG Root X1`，X1 是 Firefox 早已信任的老根，兼容性更好。
 - 当前证书：`notAfter=2027-03-09`，`Le_NextRenewTime=2027-02-07`。
 
-### f3322（国内主入口 / 自签）
+### <ddns-provider-a>（国内主入口 / 自签）
 
 - 域名：`<ddns-backup>`
 - 3322 面板只有 A 记录、泛域名、MX；没有 CNAME/TXT/AAAA。
@@ -67,7 +67,7 @@ Internet
 - 参数：`maxretry=5`、`findtime=10m`、`bantime=1h`，递增到 1w；`ignoreip` 含 `127.0.0.1`、`192.168.100.0/24`、`100.64.0.0/10`。
 - 日志每 15 分钟检查一次，超过 1 MB 时保留末尾 512 KB，并 reload nginx/fail2ban。
 - 防火墙的 `/etc/firewall.fail2ban` include 已禁用：避免开机 S19 早于 nginx S80 启动 fail2ban，导致日志文件不存在；`inet f2b-table` 在 fw4 reload 后仍保留，不需要该 include。
-- 测试：`fail2ban-regex` 对 f3322 的 401 行、LuCI 403 行均匹配；两个 jail 均为 active。
+- 测试：`fail2ban-regex` 对 <ddns-provider-a> 的 401 行、LuCI 403 行均匹配；两个 jail 均为 active。
 
 ## FastNet 外网测速（HTTPS 嵌入）
 
@@ -93,11 +93,11 @@ Internet
 - `/etc/config/nginx`：8443 default_server，LE 证书，`include conf.d/*.locations`
 - `/etc/nginx/conf.d/00-http.conf`：`server_names_hash_bucket_size 64`
 - `/etc/nginx/conf.d/luci-common.locations`：Basic Auth + proxy + 安全头（无 HSTS）
-- `/etc/nginx/conf.d/luci-hsts.locations`：HSTS，仅 dynv6 默认 server 引入
-- `/etc/nginx/conf.d/f3322.conf`：f3322 SNI server，自签证书，只 include common
+- `/etc/nginx/conf.d/luci-hsts.locations`：HSTS，仅 <ddns-provider-b> 默认 server 引入
+- `/etc/nginx/conf.d/<ddns-provider-a>.conf`：<ddns-provider-a> SNI server，自签证书，只 include common
 - `/etc/nginx/luci.htpasswd`
 - `/usr/bin/luci-public-cert`：LE 证书复制到稳定路径，缺失时自签兜底
-- `/usr/bin/luci-f3322-cert`：生成/检查 f3322 自签证书（10 年，剩余 <30 天重新生成）
+- `/usr/bin/luci-<ddns-provider-a>-cert`：生成/检查 <ddns-provider-a> 自签证书（10 年，剩余 <30 天重新生成）
 - `/usr/bin/luci-public-passwd`：重置 Basic Auth 密码
 - `/etc/hotplug.d/acme/10-nginx`：ACME issued/renewed → 更新证书 + reload nginx
 - `/etc/hotplug.d/iface/95-luci-acme`：WAN up 且证书不是 LE 时触发一次签发
@@ -106,7 +106,7 @@ Internet
 - `/etc/fail2ban/jail.d/luci.conf`
 - `/usr/bin/luci-log-rotate`
 - `/etc/uci-defaults/95-luci-public`：首次启动配置 nginx/acme/防火墙/密码/证书/cron
-- `/etc/config/acme`：dynv6 DNS-01，RSA 2048，token 从 DDNS 配置读取
+- `/etc/config/acme`：<ddns-provider-b> DNS-01，RSA 2048，token 从 DDNS 配置读取
 - `/etc/nginx/conf.d/luci-common.locations`：8443 同源 FastNet `/webui/`、`/api/`、`/ping`、`/upload` 反代（LAN/Tailscale only）
 - `/usr/lib/lua/luci/controller/fastnet.lua`：`action_embed` 返回 `https://host:8443/webui/`
 - `/usr/lib/lua/luci/model/cbi/fastnet.lua`：Open Web UI 走 embed
@@ -118,11 +118,11 @@ Internet
 
 ## 验证（2026-12-09 真机）
 
-- dynv6：无认证 401、Basic Auth 200；`openssl s_client -verify_return_error` → `Verify return code: 0 (ok)`；证书 `CN=<ddns-primary>`，issuer `YR2`。
-- f3322：`curl -k` 无认证 401、Basic Auth 200；证书 `CN=<ddns-backup>` 自签，SAN 正确，2036 到期。
-- f3322 LuCI 登录：302 → `Secure` cookie → `/cgi-bin/luci/` 200。
-- HSTS：dynv6 有；f3322 无。
-- fail2ban-regex：f3322 的 401 行和 LuCI 403 行均匹配；jails 2 个 active。
+- <ddns-provider-b>：无认证 401、Basic Auth 200；`openssl s_client -verify_return_error` → `Verify return code: 0 (ok)`；证书 `CN=<ddns-primary>`，issuer `YR2`。
+- <ddns-provider-a>：`curl -k` 无认证 401、Basic Auth 200；证书 `CN=<ddns-backup>` 自签，SAN 正确，2036 到期。
+- <ddns-provider-a> LuCI 登录：302 → `Secure` cookie → `/cgi-bin/luci/` 200。
+- HSTS：<ddns-provider-b> 有；<ddns-provider-a> 无。
+- fail2ban-regex：<ddns-provider-a> 的 401 行和 LuCI 403 行均匹配；jails 2 个 active。
 - fw4 reload 后测试封禁仍保留；开机顺序已通过 S80/S95 + 禁用 firewall include 解决。
 - 重复执行 `95-luci-public`：nginx 配置校验通过，两个域名仍 401/200。
 
@@ -135,9 +135,9 @@ Internet
 
 ## 已知限制
 
-- f3322 自签证书浏览器会警告，这是预期；不要给 f3322 加 HSTS。
-- f3322 无法自动续期公共证书；自签 10 年，`luci-f3322-cert` 在缺失/过期前 30 天重新生成。
+- <ddns-provider-a> 自签证书浏览器会警告，这是预期；不要给 <ddns-provider-a> 加 HSTS。
+- <ddns-provider-a> 无法自动续期公共证书；自签 10 年，`luci-<ddns-provider-a>-cert` 在缺失/过期前 30 天重新生成。
 - DDNSTO 仍运行，能绕过本方案的 Basic Auth/fail2ban；如要求“唯一公网入口”，需停用 DDNSTO。
 - 公网只开 8443；80/443 仍关闭。
 - FastNet 同源路径仅 LAN/Tailscale；公网登录 8443 LuCI 时 `/webui/` 返回 403，不提供测速。
-- FastNet 复用 8443 证书：dynv6 为 LE；f3322 为自签，首次需接受警告。
+- FastNet 复用 8443 证书：<ddns-provider-b> 为 LE；<ddns-provider-a> 为自签，首次需接受警告。
