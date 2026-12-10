@@ -10,9 +10,24 @@ return view.extend({
 		return uci.load('usb_mode');
 	},
 
-	render: function() {
+	render: function(data) {
 		var m = new form.Map('usb_mode', _('USB 速率模式'),
 			_('切换 USB 3.0 / 2.0。切换会短暂断开 USB 存储；脚本会先停止 aria2/Samba、卸载 /mnt/sd，切换后自动重新挂载并恢复服务。'));
+
+		// Status display: current mode/port/speed from /usr/bin/usb-mode status
+		var statusEl = E('p', { style: 'margin-bottom:1em' }, [
+			E('strong', {}, _('当前状态：')),
+			E('span', { id: 'usb-mode-status' }, _('加载中…'))
+		]);
+		fs.exec('/usr/bin/usb-mode', ['status']).then(function(res) {
+			var el = document.getElementById('usb-mode-status');
+			if (el && res && res.stdout) {
+				el.textContent = res.stdout.trim();
+			}
+		}).catch(function() {
+			var el = document.getElementById('usb-mode-status');
+			if (el) el.textContent = _('无法获取状态');
+		});
 
 		var s = m.section(form.NamedSection, 'main', 'usb_mode', _('USB 控制器'));
 		s.anonymous = true;
@@ -24,7 +39,17 @@ return view.extend({
 		o.default = 'usb3';
 		o.rmempty = false;
 
-		return m.render();
+		var rendered = m.render();
+		var wrapStatus = function(formEl) {
+			var wrap = E('div', {});
+			wrap.appendChild(statusEl);
+			wrap.appendChild(formEl);
+			return wrap;
+		};
+		if (rendered && typeof rendered.then === 'function') {
+			return rendered.then(wrapStatus);
+		}
+		return wrapStatus(rendered);
 	},
 
 	handleSaveApply: function(ev, mode) {

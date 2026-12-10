@@ -8,5 +8,9 @@ uci -q get ttyd.@ttyd[0].enable >/dev/null 2>&1 || uci set ttyd.@ttyd[0].enable=
 # is received. Force the DOM renderer so the terminal works everywhere.
 uci -q get ttyd.@ttyd[0].client_option | grep -q 'rendererType=dom' || \
 	uci add_list ttyd.@ttyd[0].client_option='rendererType=dom'
+# Route the terminal iframe through nginx HTTPS (WebSocket proxy at
+# /ttyd/) so it works over HTTPS without mixed-content blocking and
+# without opening port 7681 on the WAN.
+uci set ttyd.@ttyd[0].url_override='/ttyd/'
 uci commit ttyd
 exit 0

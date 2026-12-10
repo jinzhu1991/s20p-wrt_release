@@ -84,6 +84,24 @@ location /apps/fastnet/ {
     access_log off;
 }
 
+# ttyd terminal: WebSocket proxy through HTTPS so the LuCI ttyd page
+# (iframe to http://host:7681) works over HTTPS 8443 without mixed-content
+# blocking and without opening 7681 on the WAN. Accessible to any
+# authenticated LuCI session (auth_basic is the gate).
+location /ttyd/ {
+    proxy_pass http://127.0.0.1:7681/;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+    access_log off;
+}
+
 location / {
     proxy_pass http://127.0.0.1:80;
     proxy_http_version 1.1;

@@ -362,6 +362,65 @@ PY
         echo "Patched quickstart index.js diskman -> mini-diskmanager link"
     fi
 
+    # S20P: show system load on the quickstart System Info card. The upstream
+    # quickstart backend reports cpuUsage/temp/memory but no load average;
+    # append a small injector that fetches /proc/loadavg via the sysload
+    # controller (admin/services/sysload/card/summary) and adds a load fact
+    # next to uptime in both SystemInfo and SystemOverview renderings.
+    if [ -f "$qs_app" ] && ! grep -q 's20p-load-fact' "$qs_app"; then
+        cat "$BASE_PATH/files/S20P-WIFI-YES/usr/share/s20p/quickstart-load-inject.js" >> "$qs_app"
+        echo "Appended S20P quickstart load injection"
+    fi
+
+    # S20P: explain ZRam size/algorithm in the system settings UI. The size
+    # field is physical RAM occupied by the compressed cache (MB), with a
+    # typical 2-3:1 ratio giving roughly 2-3x logical swap capacity.
+    local sys_js="$BUILD_DIR/feeds/luci/modules/luci-mod-system/htdocs/luci-static/resources/view/system/system.js"
+    if [ -f "$sys_js" ] && ! grep -q '占用内存空间大小' "$sys_js"; then
+        python3 - "$sys_js" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+s = s.replace(
+    'Size of the ZRam device in megabytes',
+    '占用内存空间大小（MB，1MB=1048576字节）。ZRam把内存页压缩后存入这块空间，典型压缩比2-3:1，相当于约2-3倍逻辑swap。例如填994表示占用994MB物理内存作压缩缓存，可提供约2-3GB swap容量（实际取决于数据可压缩性）。当前2GB内存默认994MB（50%）')
+s = s.replace(
+    "_('ZRam Compression Algorithm')",
+    "_('ZRam Compression Algorithm'),_('lzo-rle：速度快（默认）；zstd：压缩比更好、CPU占用稍高；lz4：介于两者之间')")
+open(p, 'w', encoding='utf-8').write(s)
+print('Patched ZRam descriptions')
+PY
+    fi
+
+    # S20P: the USB-SATA bridge (ASMedia 174c:55aa) needs "smartctl -d sat";
+    # diskman and mini-diskmanager otherwise report no SMART data for it.
+    local dm_ctl="$BUILD_DIR/feeds/luci/applications/luci-app-diskman/luasrc/controller/diskman.lua"
+    if [ -f "$dm_ctl" ] && ! grep -q '\-d sat' "$dm_ctl"; then
+        sed -i 's|smartctl .. " -H -A -i|smartctl .. " -d sat -H -A -i|' "$dm_ctl"
+        echo "Patched diskman controller smartctl -d sat"
+    fi
+    local dm_model="$BUILD_DIR/feeds/luci/applications/luci-app-diskman/luasrc/model/diskman.lua"
+    if [ -f "$dm_model" ] && ! grep -q '\-d sat' "$dm_model"; then
+        sed -i 's|smartctl .. " -H -A -i -n standby|smartctl .. " -d sat -H -A -i -n standby|' "$dm_model"
+        echo "Patched diskman model smartctl -d sat"
+    fi
+    local mdm_js="$BUILD_DIR/feeds/custom_feed/luci-app-mini-diskmanager/htdocs/luci-static/resources/view/minidiskmanager.js"
+    if [ -f "$mdm_js" ] && ! grep -q "smartctl.*-d.*sat.*devicePath" "$mdm_js"; then
+        python3 - "$mdm_js" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+s = s.replace(
+    "fs.exec('/usr/sbin/smartctl',['-H',devicePath])",
+    "fs.exec('/usr/sbin/smartctl',['-H','-d','sat',devicePath])")
+s = s.replace(
+    "fs.exec('/usr/sbin/smartctl',['-A','-j',devicePath])",
+    "fs.exec('/usr/sbin/smartctl',['-A','-j','-d','sat',devicePath])")
+open(p, 'w', encoding='utf-8').write(s)
+print('Patched mini-diskmanager smartctl -d sat')
+PY
+    fi
+
     # argon base font is 0.975rem (15.6px vs bootstrap 13px); use 0.875rem
     # (14px). The sidenav brand title (1.8rem) overflows its column; use
     # 1.4rem. Match bare values: upstream ships both minified and formatted
