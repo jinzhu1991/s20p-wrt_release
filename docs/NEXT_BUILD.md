@@ -20,8 +20,8 @@
 - 相关文件：`wrt_core/files/S20P-WIFI-YES/{usr/bin/scriptmgr,etc/init.d/scriptmgr,etc/hotplug.d/...,usr/lib/lua/luci/...}`；`sysupgrade.conf` 增加 `/etc/config/scriptmgr`、`/etc/scripts`。
 - **刷机后自动恢复（真机已验证）**：2026-12-09 真机反馈，刷入 v1.1.0 后自动恢复设置，设备直接启动，未出现需要手工救场的情况。下一版把“刷后自动恢复 + 服务自检”列为硬性验收项：WAN/LAN、Tailscale、frps、ttyd、OpenClash、标准 WOL、scriptmgr、备份/通知。
 - **P0 守护脚本（2026-12-09 真机已验证）**：DDNS 改为变化才更新（`force_update=0`）+ `ddns-health.sh`；新增 `service-watchdog.sh`（Tailscale/frps/ttyd/OpenClash/scriptmgr/cron/标准 WOL）和 `openclash-guard.sh`（配置快照 + 致命日志通知）。见 `docs/P0_GUARDS_20261209.md`。
-- **公网 LuCI（2026-12-09 真机已验证）**：`nginx-ssl` 只监听 8443，HTTPS + Basic Auth + fail2ban；<ddns-provider-b> 用 Let's Encrypt DNS-01（RSA/YR2 链），<ddns-provider-a> 用 10 年自签证书（家宽 80/443 被封、3322 无 DNS API）；两个域名都过 Basic Auth/fail2ban。见 `docs/PUBLIC_LUCI_20261209.md`。
-- **FastNet 预装 + 8443 同源嵌入（2026-12-09 真机已验证）**：FastNet 0.8.10 二进制构建时从 KoolCenter 下载并 SHA256 校验；LuCI 页面、QuickStart 卡片、nginx 8443 同源 location 进 overlay。FastNet 只监听 `127.0.0.1:3200`，首页测速 iframe 走 `https://host:8443/webui/`，不新增 8444、不开放 3200；FastNet 路径仅 LAN/Tailscale，公网 LuCI 不受影响。见 `docs/PUBLIC_LUCI_20261209.md`。
+- **公网 LuCI（2026-12-09 真机已验证）**：`nginx-ssl` 只监听 <https-luci-port>，HTTPS + Basic Auth + fail2ban；<ddns-provider-b> 用 Let's Encrypt DNS-01（RSA/YR2 链），<ddns-provider-a> 用 10 年自签证书（家宽 <http-port>/<https-port> 被封、3322 无 DNS API）；两个域名都过 Basic Auth/fail2ban。见 `docs/PUBLIC_LUCI_20261209.md`。
+- **FastNet 预装 + <https-luci-port> 同源嵌入（2026-12-09 真机已验证）**：FastNet 0.8.10 二进制构建时从 KoolCenter 下载并 SHA256 校验；LuCI 页面、QuickStart 卡片、nginx <https-luci-port> 同源 location 进 overlay。FastNet 只监听 `127.0.0.1:<fastnet-backend-port>`，首页测速 iframe 走 `https://host:<https-luci-port>/webui/`，不新增 8444、不开放 <fastnet-backend-port>；FastNet 路径仅 LAN/Tailscale，公网 LuCI 不受影响。见 `docs/PUBLIC_LUCI_20261209.md`。
 - **稳定性修订（2026-12-09 已部署真机，待下一版构建）**：
   - 备份、恢复、USB 切换、安全重启共用维护锁；Cron 写入串行化。
   - mixed 备份仅恢复配置时过滤数据成员；恢复任务显示真实状态/日志，失败不假报重启。
@@ -192,14 +192,14 @@ owrt/files/etc/hotplug.d/iface/99-wanb-mwan3-route
 - **P0（2026-12-07）**：ttyd 冷启动/WAN 抖动由 `/etc/hotplug.d/iface/99-ttyd` 自动重启；QuickStart 防火墙 include 预注册；OpenClash include 缺失文件清理；`logdir/channel_sync/netguard/usb-mode/safereboot` 识别 `/mnt/sda1`。
 - **Tailscale 切官方 feed（2026-12-08）**：从 custom_feed 移除 `tailscale`，使用官方 feed **1.104.6**；`target_fixes.sh` 的 `fix_tailscale_cleanup` 给官方 init 补回 B-005 的 cleanup 保护。`luci-app-tailscale-community` 继续使用。
 - **feed 固定（2026-12-08）**：`wrt_core/feeds.lock` 固定官方 feed commit；`wrt_core/custom_feed.lock` 固定 custom feed 各仓库 commit；`pin_feeds` 在 `feeds update` 前写入 `^commit`，`pin_repo_to_commit` 在 clone 后 checkout 指定 commit。
-- **frp 暂不切官方（2026-12-08）**：真机使用 `/var/etc/frps.ini` 旧 INI 配置（8025/6000/9080/token），官方 0.71.1 只读 UCI/TOML；直接切会丢配置。保留 custom frp 0.70.1，迁移任务见 BACKLOG。
+- **frp 暂不切官方（2026-12-08）**：真机使用 `/var/etc/frps.ini` 旧 INI 配置（<frp-port>/<frp-p2p-port>/<frps-dashboard-port>/token），官方 0.71.1 只读 UCI/TOML；直接切会丢配置。保留 custom frp 0.70.1，迁移任务见 BACKLOG。
 - 真机 USB 备份：`/mnt/sd/s20p-backup-20261207/`（pre/post-migration、openclash、docker、sysupgrade、SHA256SUMS）。
 
 ## 3. P1：建议一起做
 
 1. **taskplan status**：加 `EXTRA_COMMANDS="status"` + `EXTRA_HELP`，让 `/etc/init.d/taskplan status` 返回 `running/disabled`。
-2. **FastNet**：下一版预装。二进制 0.8.10 构建时从 KoolCenter 下载并 SHA256 校验；LuCI 页面、QuickStart 卡片、8443 同源 location 进 overlay；FastNet 只监听 `127.0.0.1:3200`，不启用 LinkEase 服务。
-3. **WAN 暴露面**：保留配置升级会保留 8025/18065/6881-6999/6000/41641/500；FastNet 3200 已关闭，干净刷机不会自动生成这些历史规则。需要决定是否加一个默认 firewall uci-defaults，或只写文档。
+2. **FastNet**：下一版预装。二进制 0.8.10 构建时从 KoolCenter 下载并 SHA256 校验；LuCI 页面、QuickStart 卡片、<https-luci-port> 同源 location 进 overlay；FastNet 只监听 `127.0.0.1:<fastnet-backend-port>`，不启用 LinkEase 服务。
+3. **WAN 暴露面**：保留配置升级会保留 <frp-port>/<frp-tunnel-port>/<aria2-port>-<aria2-port-end>/<frp-p2p-port>/<tailscale-port>/<ipsec-port>；FastNet <fastnet-backend-port> 已关闭，干净刷机不会自动生成这些历史规则。需要决定是否加一个默认 firewall uci-defaults，或只写文档。
 4. **ysp-live**：`/opt/ysp` 持久化，补 init + python3；如果 `/opt` 被清空，服务应安静退出，不 crash loop。
 5. **备份任务**：`backup.main.enabled=0`，当前只有手动备份。决定是否改为每天 03:00 自动备份到 `/opt/backup` 或 `/mnt/sd`。
 6. **nlbwmon 周期**：`database_interval=2026-12-01/30` 是固定日期，跨月/跨年可能显示奇怪；可改回 `1` 或动态月份，但先观察，不是刷机阻塞项。
@@ -238,7 +238,7 @@ find owrt/files -name '*wanb*' -o -name '*mwan3*'
 - manifest 含 `quickstart`、`quickstart-netpolicy`、`tailscale`、`nlbwmon`、`igmpproxy`、`python3`、`smartmontools`
 - rootfs 含新增脚本、`/www/iptv/iptv.m3u`、`/etc/init.d/ysp-live`
 - rootfs 含公网 LuCI：`/etc/nginx/conf.d/{00-http.conf,<ddns-provider-a>.conf,luci-common.locations,luci-hsts.locations}`、`/usr/bin/luci-public-cert`、`/usr/bin/luci-<ddns-provider-a>-cert`、`/usr/bin/luci-public-passwd`、`/etc/fail2ban/jail.d/luci.conf`、`/etc/uci-defaults/95-luci-public`
-- rootfs 含 FastNet：`/usr/sbin/FastNet`（构建时下载）、`/etc/init.d/fastnet`、`/etc/config/fastnet`（host=127.0.0.1）、`/usr/lib/lua/luci/controller/fastnet.lua`、`/usr/lib/lua/luci/model/fastnet/card.lua`、`/usr/share/fastnet/quickstart/fastnet.json`、`/www/luci-static/fastnet/quickstart/*`、`/etc/nginx/conf.d/luci-common.locations`（8443 同源 FastNet location）
+- rootfs 含 FastNet：`/usr/sbin/FastNet`（构建时下载）、`/etc/init.d/fastnet`、`/etc/config/fastnet`（host=127.0.0.1）、`/usr/lib/lua/luci/controller/fastnet.lua`、`/usr/lib/lua/luci/model/fastnet/card.lua`、`/usr/share/fastnet/quickstart/fastnet.json`、`/www/luci-static/fastnet/quickstart/*`、`/etc/nginx/conf.d/luci-common.locations`（<https-luci-port> 同源 FastNet location）
 - rootfs 不含 `99-wanb-mwan3-route`
 - `/etc/sysupgrade.conf` 含 P0-5 条目
 - `repo_flag` / 构建日志显示实际 checkout `2800922`
@@ -264,10 +264,10 @@ Docker     dockerd running，data-root /opt/docker
 nlbwmon    periods 有当前周期
 定时任务   crontab 含 iptvguard/netguard/channel_sync/epg_update/iptvcheck
 ysp-live   8767 监听，5 个频道可拉流（/opt/ysp 存在时）
-WAN 端口   8897/3200/8444 不再放行；6881-6999 按需保留；LuCI 公网入口为 8443
-公网 LuCI  https://<ddns-primary>:8443 证书有效；https://<ddns-backup>:8443 自签可继续；两者 401→200
-fail2ban   两个 jail active；错误 Basic Auth 5 次后 nftables drop 8443
-FastNet    127.0.0.1:3200 监听；Tailscale https://<ddns-primary>:8443/webui/ 200；公网 /webui/ 403；8444/3200 不对公网
+WAN 端口   8897/<fastnet-backend-port>/8444 不再放行；<aria2-port>-<aria2-port-end> 按需保留；LuCI 公网入口为 <https-luci-port>
+公网 LuCI  https://<ddns-primary>:<https-luci-port> 证书有效；https://<ddns-backup>:<https-luci-port> 自签可继续；两者 401→200
+fail2ban   两个 jail active；错误 Basic Auth 5 次后 nftables drop <https-luci-port>
+FastNet    127.0.0.1:<fastnet-backend-port> 监听；Tailscale https://<ddns-primary>:<https-luci-port>/webui/ 200；公网 /webui/ 403；8444/<fastnet-backend-port> 不对公网
 ```
 
 ## 7. 需要确认
@@ -276,5 +276,5 @@ FastNet    127.0.0.1:3200 监听；Tailscale https://<ddns-primary>:8443/webui/ 
 2. IPTV 模板/池子按 `/opt/share/iptv` 私有持久化，脚本进固件。
 3. FastNet 改为预装（构建时下载 0.8.10 二进制 + overlay），不再依赖 iStore。
 4. 每日 03:12 `safereboot` 保留。
-5. WAN `500/udp` IPSec 保留。
+5. WAN `<ipsec-port>/udp` IPSec 保留。
 6. 干净刷机默认 WAN 规则暂不硬编码，保留配置升级沿用现有规则；文档记录。

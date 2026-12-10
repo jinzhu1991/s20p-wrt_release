@@ -31,7 +31,7 @@
 | 系统 → USB 速率 | USB2/USB3 切换 | UCI 切换 PASS；模拟器不保证物理速率变化，真机已有 5000↔480 验证记录 |
 | 系统 → 终端 | 启用/停用 ttyd | PASS，服务与进程随页面切换 |
 | VPN → Tailscale | 状态核对、服务开关 | 旧配置状态误显示已修复；开关服务 PASS |
-| 服务 → frp | 页面端口与运行配置核对 | 模拟器 7000 一致；真机只读核对 8025/6000/9080 一致 |
+| 服务 → frp | 页面端口与运行配置核对 | 模拟器 7000 一致；真机只读核对 <frp-port>/<frp-p2p-port>/<frps-dashboard-port> 一致 |
 | 服务 → 网络共享 | 保存并应用 | PASS，Samba 保持运行 |
 | 服务 → 带宽监控 | 保存并应用 | PASS，nlbwmon 保持运行 |
 | 服务 → udpxy | 保存并应用 | PASS，配置可保存 |
@@ -62,7 +62,7 @@
 
 通过 SSH 端口转发登录真机 LuCI，仅查看，不保存：
 
-- frp 页面绑定端口：**8025**，与 `/var/etc/frps.ini` 一致；
+- frp 页面绑定端口：**<frp-port>**，与 `/var/etc/frps.ini` 一致；
 - Tailscale：服务启用、Accept Routes 已勾选、Relay Port **41061**；
 - 未修改真机任何配置。
 

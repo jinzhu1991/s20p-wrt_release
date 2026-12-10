@@ -40,7 +40,7 @@ opt-script/
 │   ├── Sh89_tailscale.sh       # Tailscale
 │   ├── Sh90_ddns_to.sh         # DDNSTO
 │   ├── Sh91_AdGuard_Home.sh    # AdGuardHome
-│   ├── ...                     # 约 80 个模块
+│   ├── ...                     # 约 <http-port> 个模块
 │   ├── sh_ezscript.sh          # 按钮/快捷脚本
 │   └── sh_opt_script_check.sh  # 周期自检/更新
 ├── www_sh/                     # Web CGI 动作包装脚本

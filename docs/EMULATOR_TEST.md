@@ -18,7 +18,7 @@
 - AxonHub / luci-app-axonhub：未安装
 - OpenClash：`geo_auto_update`/`geosite_auto_update`/`geoip_auto_update`/`geoasn_auto_update`/`chnr_auto_update` 均为 `0`，crontab 无 `#openclash-cron-task`；包内只带 `Country.mmdb`/`GeoSite.dat`，`GeoIP.dat`/`ASN.mmdb` 首次使用时按需下载（与 v1.1.0 基线一致）
 - LuCI：`routerbackup`、`public_access`、`scriptmgr/scripts`、首页均 HTTP 200；`public_access?action=nginx_test` 的 GET 写操作返回 405
-- FastNet：`card/summary` HTTP 200（`state=ready`），仅监听 `127.0.0.1:3200`，8443 同源、8444 不监听
+- FastNet：`card/summary` HTTP 200（`state=ready`），仅监听 `127.0.0.1:<fastnet-backend-port>`，<https-luci-port> 同源、8444 不监听
 - Tailscale（未登录新装）：`Settings applied successfully`，`ShieldsUp=true`，`RouteAll=false`，`RelayServerPort=nil`
 - fail2ban：3 个 jail（新增 `nginx-http-401`）
 
@@ -129,7 +129,7 @@ PASS 全部；FAIL=0
 - 产物：`immortalwrt-mediatek-filogic-supergateway_s20p-squashfs-sysupgrade.bin`（218M）
 - SHA256：`0c2df36ab369d56f4bc830b34b0e7b8ffb53788dbc1aa9f64adab859148acfc9`
 - 冷启动冒烟：`PASS=47 FAIL=0`（等待两个守护 running 后执行）
-- ttyd：默认 `enable=0`；设为 1 并 `sync` 后冷启动，自动 `running`、`:7681` 监听、7681/27681 均 200
+- ttyd：默认 `enable=0`；设为 1 并 `sync` 后冷启动，自动 `running`、`:<ttyd-port>` 监听、<ttyd-port>/27681 均 200
 - OpenClash：`/var/etc/openclash.include` 开机创建为空文件，`fw4 check` rc=0，无 `unreachable path` 告警
 - 备份 v2：默认 `hour=4`；页面 200；实际备份到 tmpfs 成功（37.6K，53 个 config 文件，sha256 OK）；`keep=1` 只保留 1 份；锁正常释放
 - 通知 v3：页面 200；Mattermost/Slack/飞书 body 正确；2xx + `errcode` 错误体被判失败并写入队列

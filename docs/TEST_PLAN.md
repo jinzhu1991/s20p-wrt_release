@@ -70,7 +70,7 @@
 | 2.4G Wi-Fi | ≥100 Mbps | ≥200 Mbps |
 | 5G Wi-Fi | ≥400 Mbps | ≥700 Mbps |
 | SMB 顺序写（ext4） | ≥60 MB/s | ≥100 MB/s |
-| SMB 顺序读（ext4） | ≥80 MB/s | ≥120 MB/s |
+| SMB 顺序读（ext4） | ≥<http-port> MB/s | ≥120 MB/s |
 | USB3 顺序写 | ≥100 MB/s | ≥200 MB/s |
 | Tailscale 直连 | ≥50 Mbps | ≥100 Mbps |
 | OpenClash 代理 | ≥100 Mbps | ≥300 Mbps |
@@ -187,7 +187,7 @@
 - 精确预期：至少一条链路可用；切换后无 DNS 黑洞；上游故障有回退/报错；OpenClash 与 SmartDNS 冲突时行为明确。
 - 判定：LAN 客户端 DNS 失败 → FAIL。
 - 证据：`L2-02_dns.txt`。
-- 失败动作：查 53/6053/7874 监听、`/tmp/etc/smartdns`、`dhcp.@dnsmasq`。
+- 失败动作：查 53/6053/<clash-dns-port> 监听、`/tmp/etc/smartdns`、`dhcp.@dnsmasq`。
 
 ### L2-03 防火墙/NAT/端口转发/DMZ/hairpin
 
@@ -284,7 +284,7 @@
 - 前置：E3；Playwright 真实浏览器。
 - 步骤：由 `menu.d`/controller 生成页面清单后巡检（不得手写猜测 URL）；关键页新增/修改/删除/校验/错误提示/回滚；负向注入后端故障（停 quickstart/dockerd/rpcd、拔盘、满盘）看错误态；移动端视口、Argon/Aurora 主题、中英语言各抽测。
 - 精确预期：页面 200 且内容渲染只是必要条件；CRUD 必须落 UCI 并回读；非法输入拒绝；后端故障时不白屏/不误报成功；移动端可用。
-- 判定：白屏/500/保存不生效/非法值写入 → FAIL。
+- 判定：白屏/<ipsec-port>/保存不生效/非法值写入 → FAIL。
 - 证据：`L5-02_ui.txt` + 截图。
 - 失败动作：查浏览器 console、uhttpd 日志、UCI。
 
@@ -368,12 +368,12 @@
 | ID | 功能 | 精确预期 |
 |---|---|---|
 | V11-13 | zram swap | `/dev/zram0` 约 994MiB、lzo-rle；`free` Swap ≈995MiB；启动无 OOM；低内存压力下仍可用 |
-| V11-14 | public_access/nginx/fail2ban | 8443 HTTPS + basic auth；`nginx -t` 通过；3 jails；`nginx-http-401` 日志抓取；IP ban/unban；文件保存/回滚；GET 写操作 405 |
+| V11-14 | public_access/nginx/fail2ban | <https-luci-port> HTTPS + basic auth；`nginx -t` 通过；3 jails；`nginx-http-401` 日志抓取；IP ban/unban；文件保存/回滚；GET 写操作 405 |
 | V11-15 | scriptmgr | 脚本列表/执行/日志/权限；非 root 拒绝；长任务不拖启动 |
-| V11-16 | FastNet same-origin | 仅 127.0.0.1:3200；8443 同源；8444 不监听；card/summary `state=ready` |
+| V11-16 | FastNet same-origin | 仅 127.0.0.1:<fastnet-backend-port>；<https-luci-port> 同源；8444 不监听；card/summary `state=ready` |
 | V11-17 | DDNS health/watchdog | `ddns` 服务健康、失败重试、watchdog 重启、日志 |
 | V11-18 | OpenClash config guard | 禁用时移除 include，启用补回，开机 30s 复查，无 unreachable 告警 |
-| V11-19 | Tailscale relay 关闭 | peer relay UDP 41061 不监听（41641 为 tailscaled 直连主端口，必须监听）；`RelayServerPort=nil`；shields-up/accept-routes 策略正确 |
+| V11-19 | Tailscale relay 关闭 | peer relay UDP 41061 不监听（<tailscale-port> 为 tailscaled 直连主端口，必须监听）；`RelayServerPort=nil`；shields-up/accept-routes 策略正确 |
 | V11-20 | release helper/nginx 日志 | nginx error/access 日志 reopen；`s20p-version` 与 `DISTRIB_DESCRIPTION` 一致；版本运行时断言 |
 
 

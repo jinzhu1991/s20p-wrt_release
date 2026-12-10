@@ -37,7 +37,7 @@
 
 - 补丁：`lws_service` → `uv_run(server->loop, UV_RUN_DEFAULT)`
 - SDK 交叉编译出 `.23` ABI 的 apk 并安装到模拟器
-- 进程常驻、7681 LISTEN、HTTP 200
+- 进程常驻、<ttyd-port> LISTEN、HTTP 200
 - 浏览器登录并执行 `echo TTYD_LOGIN_OK > /tmp/ttyd_login_ok`，文件写出成功
 
 ### LuCI 首页
@@ -49,7 +49,7 @@
 
 - SmartDNS：补默认上游后 `nslookup` 正常
 - OpenClash：内置 mihomo 后启动正常；用宿主 mihomo 作上游，`curl -x http://127.0.0.1:7890 https://www.google.com` 经 OpenClash 返回 200
-- Docker：配代理后可 `docker pull nginx:alpine`；data-root 放 ext4 后 `docker run -p 8088:80` 成功，curl 200，卷挂载可读
+- Docker：配代理后可 `docker pull nginx:alpine`；data-root 放 ext4 后 `docker run -p 8088:<http-port>` 成功，curl 200，卷挂载可读
 - Docker 注意：vfat U 盘不支持 symlink，overlay 根目录空间不足；需 ext4 data-root
 
 ### 备份/恢复
@@ -83,7 +83,7 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 
 - 多客户端 mwan3 分流：两个 LAN 客户端、sticky=0、offload=0，向公网发流后策略计数 `0x100=182 packets`、`0x200=132 packets`，conntrack `mark=256/512` 各 12 条；证明 balanced 在多来源下分流正常。测试后恢复 sticky=1 / offload=1。
 - IPv6：模拟器 odhcpd running，但 slirp 无真实 DHCPv6-PD，仅 `fec0::/64` 默认路由，无全局地址，ping6 公网失败；列为模拟器限制，真机需测。
-- iStore：`/cgi-bin/luci/admin/store/` 200，软件列表可见，无 500/读取失败；未做界面安装（已用 apk/package restore 验证包管理）。
+- iStore：`/cgi-bin/luci/admin/store/` 200，软件列表可见，无 <ipsec-port>/读取失败；未做界面安装（已用 apk/package restore 验证包管理）。
 
 
 ### 7. 新增问题
@@ -98,7 +98,7 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 
 ### 8. UI 交互回归（2026-12-02 晚间）
 
-- iStore 四个标签页（已安装/全部软件/手动安装/维护）均可点击加载，无 500；后端 Unix socket 修复有效。
+- iStore 四个标签页（已安装/全部软件/手动安装/维护）均可点击加载，无 <ipsec-port>；后端 Unix socket 修复有效。
 - 定时备份页 200，表单与 CSRF token 齐全。
 - quickstart 首页 `备份与更新` 磁贴 href 为 `/cgi-bin/luci/admin/system/flash`；所有卡片 API 返回 200，页面约 9 秒渲染完成。
 - `flow_offloading` 运行时切换需 `/etc/init.d/firewall restart`（`fw4 reload` 不移除旧 flow 规则）；首次启动 uci-default 在 firewall 之前，不受影响。
@@ -163,7 +163,7 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 ### 重要更正：ttyd 修复未进入固件（2026-12-03）
 
 - 之前的"ttyd PASS"来自 SDK 手工编译并安装的 apk，**不是固件构建产物**。
-- 最终固件 `46892762640` 的 `/usr/bin/ttyd` **不含 `uv_run`**，启用后日志出现 `Listening on port: 7681` 随即 `lws_context_destroy` 退出（lws 5.1 bug 复现）。
+- 最终固件 `46892762640` 的 `/usr/bin/ttyd` **不含 `uv_run`**，启用后日志出现 `Listening on port: <ttyd-port>` 随即 `lws_context_destroy` 退出（lws 5.1 bug 复现）。
 - 根因：`target_fixes.sh` 尝试 patch `feeds/packages/utils/ttyd/src/server.c`，但 OpenWrt 把源码解压到 `build_dir`，该文件不存在，补丁被静默跳过。
 - 修订：改为把补丁安装到 `feeds/packages/utils/ttyd/patches/999-ttyd-lws51-uv-run.patch`，由 OpenWrt prepare 阶段应用；已模拟验证补丁可干净应用到 ttyd 1.7.7。
 - 新构建：`47027536495`（进行中）。发布版 `v1.0.0` 的 ttyd 功能不可用，待新构建验证后应发布 `v1.0.1`。
@@ -172,7 +172,7 @@ guest 内还有 egress guard，禁止 WAN 出站到 `192.168/16`、`172.16/12`�
 
 - 构建 `47027536495` success，checkout `aa9f8b3`。
 - 干净 s20p eMMC 启动：LuCI 200、`offload=0/0`、`fullcone=1`、`flow add=0`、smartdns 2 上游、mihomo 内核/软链、备份脚本/页面、wanb hook。
-- **ttyd**：`strings /usr/bin/ttyd | grep -c uv_run` = 1；启用后进程运行、7681 监听、HTTP 200；网页登录（root/空密码）执行 `echo TTYD_OK > /tmp/ttyd_ok` 成功。
+- **ttyd**：`strings /usr/bin/ttyd | grep -c uv_run` = 1；启用后进程运行、<ttyd-port> 监听、HTTP 200；网页登录（root/空密码）执行 `echo TTYD_OK > /tmp/ttyd_ok` 成功。
 - 出网 baidu HTTP_OK；DNS 3 条 CNAME；致命日志 0；快速稳定性 10/10。
 - Release `v1.0.1` 已发布并设为 Latest，含 SHA256SUMS。
 

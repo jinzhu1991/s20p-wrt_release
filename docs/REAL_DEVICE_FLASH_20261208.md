@@ -16,7 +16,7 @@
 | 管理地址 | LAN `192.168.100.1/24`，Tailscale `100.99.99.1` |
 | WAN | PPPoE（`network.wan.proto=pppoe`） |
 | Tailscale | Running，`accept_routes=1`、`enable_relay=1`、`relay_server_port=41061`、`dns_mode=magicdns` |
-| frps | 0.70.1，`bind_port=8025`、`bind_udp_port=6000`、dashboard `9080`、token、TLS force |
+| frps | 0.70.1，`bind_port=<frp-port>`、`bind_udp_port=<frp-p2p-port>`、dashboard `<frps-dashboard-port>`、token、TLS force |
 | ttyd | `enable=1`，`rendererType=dom` |
 | OpenClash | `enable=1`，`fake-ip`，`proxy_mode=rule` |
 | 存储 | `/opt` ext4 111.4G（已用 913.7M）；`/mnt/sd` ext4 457.4G（可用 420G） |
@@ -84,8 +84,8 @@ sysupgrade -k /mnt/sd/fw-S20P-v1.1.0-fb7ac9f4.bin
 1. `s20p-version`：`VERSION=v1.1.0`、`GIT_COMMIT=73c2692`
 2. `DISTRIB_DESCRIPTION='S20P v1.1.0 (2026-12-08 21:21:47 CST, git 73c2692)'`
 3. Tailscale：Running、`100.99.99.1`、RouteAll、relay 41061
-4. frps：running，8025/6000/9080 监听，INI 中 `transport.tls.force = true`
-5. ttyd：`enable=1` 自动启动，7681 监听
+4. frps：running，<frp-port>/<frp-p2p-port>/<frps-dashboard-port> 监听，INI 中 `transport.tls.force = true`
+5. ttyd：`enable=1` 自动启动，<ttyd-port> 监听
 6. OpenClash：`enable=1`，启动后 `openclash-include` 文件存在、`fw4 check` 无 unreachable
 7. 通知：`/etc/notify.conf` 是否保留；若为空需重填 Webhook
 8. 备份：`router-backup` v3 可运行；目标盘空间分级正确

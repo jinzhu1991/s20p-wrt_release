@@ -34,10 +34,10 @@
 | LuCI | `http://127.0.0.1:28080`（root / 空密码） |
 | HTTPS | `https://127.0.0.1:28443` |
 | SSH | `ssh -p 28022 root@127.0.0.1`（空密码） |
-| ttyd | `http://127.0.0.1:27681` → guest `:7681` |
-| aria2 RPC | `http://127.0.0.1:26800` → guest `:6800` |
+| ttyd | `http://127.0.0.1:27681` → guest `:<ttyd-port>` |
+| aria2 RPC | `http://127.0.0.1:26800` → guest `:<aria2-rpc-port>` |
 | frps | `127.0.0.1:27000` → guest `:7000` |
-| OpenClash API | `http://127.0.0.1:29090` → guest `:9090` |
+| OpenClash API | `http://127.0.0.1:29090` → guest `:<clash-port>` |
 | Samba | 模拟器默认**没有** 445 转发；E10 需在 preset 增加 `hostfwd=tcp:127.0.0.1:28445-192.168.1.1:445` 后冷启动 |
 | guest LAN | `192.168.1.1/24`；WAN slirp `10.0.2.15`，网关 `10.0.2.2` |
 | 冒烟脚本 | `/tmp/opencode/s20p-emulator-check.sh`（47 项） |
@@ -73,9 +73,9 @@ alias L='curl --noproxy "*" -s -o /dev/null -w "%{http_code}" -m 8 http://127.0.
 ### 0.5 日志差分模板（每条用例前后执行）
 
 ```sh
-R 'logread | tail -80' > /tmp/opencode/logs/v2/<ID>_before.txt
+R 'logread | tail -<http-port>' > /tmp/opencode/logs/v2/<ID>_before.txt
 # ---- 执行用例 ----
-R 'logread | tail -80' > /tmp/opencode/logs/v2/<ID>_after.txt
+R 'logread | tail -<http-port>' > /tmp/opencode/logs/v2/<ID>_after.txt
 diff -u /tmp/opencode/logs/v2/<ID>_before.txt /tmp/opencode/logs/v2/<ID>_after.txt \
   > /tmp/opencode/emu_test_v2/<ID>_logdiff.txt
 R 'dmesg | grep -iE "panic|oom|segfault"'                # 必须为空
@@ -536,7 +536,7 @@ A1 → A2 → A3 → A4 → A5
 - 步骤：`网络 → 接口`，逐个查看 LAN/WAN/WAN6。
 - 验证：`R 'ubus call network.interface dump | jsonfilter -e "@.interface[*].interface"'`
 - 精确预期：含 `lan`、`wan`、`wan6`；页面无报错；**无 wanb 项**。
-- 判定：出现 wanb 或页面 500 → FAIL。
+- 判定：出现 wanb 或页面 <ipsec-port> → FAIL。
 - 证据：`C3_interfaces.png`。
 - 失败动作：保存页面截图/HTTP 状态/UCI 输出；UI 不可用时用后端接口复核并标 PARTIAL。
 
@@ -575,8 +575,8 @@ A1 → A2 → A3 → A4 → A5
 - 前置：B3 LuCI 入口可用；浏览器/curl 与登录态可用。
 
 - 步骤：`网络 → 诊断`，ping `10.0.2.2` 与 `www.baidu.com`。
-- 精确预期：页面显示 0% 丢包或明确失败原因（DNS 环境限制可注明）；不是空白/500。
-- 判定：500 或空白 → FAIL；仅 DNS 失败且 WAN IP 可达 → PARTIAL（环境）。
+- 精确预期：页面显示 0% 丢包或明确失败原因（DNS 环境限制可注明）；不是空白/<ipsec-port>。
+- 判定：<ipsec-port> 或空白 → FAIL；仅 DNS 失败且 WAN IP 可达 → PARTIAL（环境）。
 - 证据：`C6_diag.png`。
 - 失败动作：保存页面截图/HTTP 状态/UCI 输出；UI 不可用时用后端接口复核并标 PARTIAL。
 
@@ -586,12 +586,12 @@ A1 → A2 → A3 → A4 → A5
 - 前置：B3 LuCI 入口可用；浏览器/curl 与登录态可用。
 
 - 步骤：进入 `/cgi-bin/luci/admin/store/`，依次点 `已安装`、`全部软件`、`手动安装`、`维护`，各等 2 秒。
-- 精确预期：四页均加载；`全部软件` 有列表；无 `读取失败`/`500`/`connect failed`；Cards 接口返回 200 且含 `plugin.reachability`、`plugin.tailscale`：
+- 精确预期：四页均加载；`全部软件` 有列表；无 `读取失败`/`<ipsec-port>`/`connect failed`；Cards 接口返回 200 且含 `plugin.reachability`、`plugin.tailscale`：
   ```sh
   SID=$(R 'ubus call session login "{\"username\":\"root\",\"password\":\"\"}"' | R 'jsonfilter -e @.ubus_rpc_session' ...)
   curl --noproxy '*' -s -H "Cookie: sysauth_http=$SID" http://127.0.0.1:28080/cgi-bin/luci/istore/home/v1/cards/
   ```
-- 判定：任一标签报错或 Cards 接口 500 → FAIL。
+- 判定：任一标签报错或 Cards 接口 <ipsec-port> → FAIL。
 - 证据：`C7_istore.png` + `C7_cards.json`。
 - 失败动作：保存页面截图/HTTP 状态/UCI 输出；UI 不可用时用后端接口复核并标 PARTIAL。
 
@@ -632,7 +632,7 @@ A1 → A2 → A3 → A4 → A5
   - reachability JSON 含 `checkedAt`、`interval`、`sites[]`，每个 site 有 `id/name/short/code/latency/status`；至少 5 个站点；可访问站点 `status=ok`、`code=200`。
   - tailscale JSON 含 `online`、`total`、`peers`、`status`（未登录时 `logout` 可接受）。
   - 首页卡片渲染出两张卡（截图）。
-- 判定：任一接口 404/500 或 JSON 缺字段 → FAIL。
+- 判定：任一接口 404/<ipsec-port> 或 JSON 缺字段 → FAIL。
 - 证据：`C10_cards.json` + `C10_home.png`。
 - 失败动作：保存页面截图/HTTP 状态/UCI 输出；UI 不可用时用后端接口复核并标 PARTIAL。
 
@@ -643,7 +643,7 @@ A1 → A2 → A3 → A4 → A5
 
 - 步骤：`系统 → USB 速率`（`/cgi-bin/luci/admin/system/usb-mode`）。
 - 精确预期：页面 200；显示当前模式（usb3/usb2/auto）与端口禁用状态；切换控件可用；保存后 `uci get usb_mode.main.mode` 变化（实际切换在 G6 验）。
-- 判定：404/500 或保存不写 UCI → FAIL。
+- 判定：404/<ipsec-port> 或保存不写 UCI → FAIL。
 - 证据：`C11_usb_page.png`。
 - 失败动作：保存页面截图/HTTP 状态/UCI 输出；UI 不可用时用后端接口复核并标 PARTIAL。
 
@@ -654,7 +654,7 @@ A1 → A2 → A3 → A4 → A5
 
 - 步骤：`系统 → 通知渠道`（`/cgi-bin/luci/admin/system/notify`）。
 - 精确预期：页面 200；字段 WEBHOOK_URL/GAP/GAP_CRIT；`保存并发送测试` 按钮存在；保存后 `/etc/notify.conf` 内容正确（权限 600）。
-- 判定：404/500 或保存不写文件 → FAIL。
+- 判定：404/<ipsec-port> 或保存不写文件 → FAIL。
 - 证据：`C12_notify_page.png`。
 - 失败动作：保存页面截图/HTTP 状态/UCI 输出；UI 不可用时用后端接口复核并标 PARTIAL。
 
@@ -675,8 +675,8 @@ A1 → A2 → A3 → A4 → A5
 - 前置：B3 LuCI 入口可用；浏览器/curl 与登录态可用。
 
 - 步骤：`VPN → Tailscale` 与 `VPN → Tailscale 流量`。
-- 精确预期：两页 200；Tailscale 页显示登录状态/节点；流量页有总流量图与窗口选择（2–30 分钟）；未登录时显示明确提示而非 500。
-- 判定：任一页 404/500 → FAIL。
+- 精确预期：两页 200；Tailscale 页显示登录状态/节点；流量页有总流量图与窗口选择（2–30 分钟）；未登录时显示明确提示而非 <ipsec-port>。
+- 判定：任一页 404/<ipsec-port> → FAIL。
 - 证据：`C14_tailscale.png`。
 
 - 失败动作：保存页面截图/HTTP 状态/UCI 输出；UI 不可用时用后端接口复核并标 PARTIAL。
@@ -819,7 +819,7 @@ A1 → A2 → A3 → A4 → A5
   R 'kill <手动pid> 2>/dev/null; uci set ttyd.@ttyd[0].command=/bin/login; \
      uci set ttyd.@ttyd[0].client_option=rendererType=dom; \
      uci set ttyd.@ttyd[0].enable=1; uci commit ttyd; /etc/init.d/ttyd restart; sleep 2'
-  R '/etc/init.d/ttyd status; ss -ltn | grep 7681; ps w | grep "[t]tyd"'
+  R '/etc/init.d/ttyd status; ss -ltn | grep <ttyd-port>; ps w | grep "[t]tyd"'
   ```
   终端链路（按 ttyd 1.7.7 前端协议）：
   ```text
@@ -834,7 +834,7 @@ A1 → A2 → A3 → A4 → A5
   ```sh
   R 'cat /tmp/ttyd_v2_ok'          # 期望 TTYD_V2_OK
   ```
-- 精确预期：init status=running；`:7681 LISTEN` 且 pid 与 init 子进程一致；`/tmp/ttyd_v2_ok` 内容正确；WS 收到含 `login:` 的 `0` OUTPUT。
+- 精确预期：init status=running；`:<ttyd-port> LISTEN` 且 pid 与 init 子进程一致；`/tmp/ttyd_v2_ok` 内容正确；WS 收到含 `login:` 的 `0` OUTPUT。
 - 判定：按 0.6 归因标准区分：
   - 文件内容正确 + 收到 `login:` OUTPUT → PASS。
   - 只收到 `1/bin/login (OWRT)`、无 OUTPUT、日志 `uv_write: ESRCH`：先确认协议正确；协议正确仍失败 → FAIL（附收帧日志/logread 差分/`/proc/<pid>/cmdline`）。
@@ -849,11 +849,11 @@ A1 → A2 → A3 → A4 → A5
   ```sh
   R 'ls -l /etc/rc.d/S99ttyd; /etc/init.d/ttyd enabled && echo init_enabled'
   # 冷启动（kill QEMU，重建用同一 eMMC，不手工 start）
-  R 'sleep 60; /etc/init.d/ttyd status; ss -ltn | grep 7681 || echo NO_7681'
+  R 'sleep 60; /etc/init.d/ttyd status; ss -ltn | grep <ttyd-port> || echo NO_<ttyd-port>'
   R 'logread | grep -i ttyd | tail -10'
   ```
-- 精确预期：S99 链接存在；冷启动后 ttyd 自动 running、7681 LISTEN，无需手工 `/etc/init.d/ttyd start`。
-- 实测（v1.0.2，2026-12-07）：S99 链接存在、UCI enable=1，但冷启动后 inactive、无 7681；手工 start 后正常 running。疑为 S99 阶段 `br-lan` 未就绪导致 `-i br-lan` 绑定失败。
+- 精确预期：S99 链接存在；冷启动后 ttyd 自动 running、<ttyd-port> LISTEN，无需手工 `/etc/init.d/ttyd start`。
+- 实测（v1.0.2，2026-12-07）：S99 链接存在、UCI enable=1，但冷启动后 inactive、无 <ttyd-port>；手工 start 后正常 running。疑为 S99 阶段 `br-lan` 未就绪导致 `-i br-lan` 绑定失败。
 - 判定：冷启动后未自动监听 → **FAIL**（真问题，非模拟器限制）。
 - 修复方向（主会话处理）：init 增加 `procd_set_param respawn 3600 5 0`，或在 `start_service` 前等待 `br-lan` up（`ubus wait_for network.interface.lan`），或改用 `-i 0.0.0.0` 由防火墙限制。
 - 证据：`E2b_ttyd_boot.txt`。
@@ -869,7 +869,7 @@ A1 → A2 → A3 → A4 → A5
   R 'docker info --format "{{.DockerRootDir}} {{.Driver}}"'
   R 'docker images'
   # 有本地镜像时起容器；无外网时用 hello-world 或 busybox 本地导入
-  R 'docker run -d --name s20p-test -p 8088:80 <本地镜像>'
+  R 'docker run -d --name s20p-test -p 8088:<http-port> <本地镜像>'
   R 'wget -q -O /dev/null http://127.0.0.1:8088/ && echo HTTP200'
   R 'docker run --rm -v /etc/hosts:/mnt/h:ro <本地镜像> cat /mnt/h | head -2'
   R 'docker rm -f s20p-test'
@@ -953,7 +953,7 @@ A1 → A2 → A3 → A4 → A5
 - 步骤：
   ```sh
   R 'ps w | grep -E "ddnsto|frps|cloudflared" | grep -v grep'
-  R 'ss -lntp | grep -E ":7000|:4022"'
+  R 'ss -lntp | grep -E ":7000|:<udpxy-port>"'
   ```
 - 精确预期：frps running、7000 LISTEN；ddnsto 进程存在（需 token 才能连真实服务）；cloudflared 默认关闭。
 - 判定：frps 未监听 → FAIL；真实连接 → SKIP（无凭据）。
@@ -967,9 +967,9 @@ A1 → A2 → A3 → A4 → A5
 - 步骤：
   ```sh
   R 'mkdir -p /mnt/sda1/aria2; uci set aria2.main.enabled=1; uci commit aria2; /etc/init.d/aria2 restart; sleep 2'
-  R 'curl -s http://127.0.0.1:6800/jsonrpc -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"aria2.getVersion\"}"'
+  R 'curl -s http://127.0.0.1:<aria2-rpc-port>/jsonrpc -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"aria2.getVersion\"}"'
   # 宿主起 20MB 文件 HTTP 服务（10.0.2.2:28099），guest addUri 下载并校验 MD5
-  R 'curl -s http://127.0.0.1:6800/jsonrpc -d "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"aria2.addUri\",\"params\":[[\"http://10.0.2.2:28099/big.bin\"]]}"'
+  R 'curl -s http://127.0.0.1:<aria2-rpc-port>/jsonrpc -d "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"aria2.addUri\",\"params\":[[\"http://10.0.2.2:28099/big.bin\"]]}"'
   R 'sleep 15; ls -lh /mnt/sda1/aria2/big.bin; md5sum /mnt/sda1/aria2/big.bin'
   ```
 - 精确预期：RPC 返回 `aria2 1.37.x`；下载文件存在且 MD5 与宿主一致。
@@ -1042,7 +1042,7 @@ A1 → A2 → A3 → A4 → A5
   R 'curl -s -X POST "http://127.0.0.1:5000<controlURL>" \
      -H "Content-Type: text/xml" -H "SOAPAction: urn:schemas-upnp-org:service:WANIPConnection:1#AddPortMapping" \
      -d "<s:Envelope ...><NewRemoteHost></NewRemoteHost><NewExternalPort>18080</NewExternalPort>\
-        <NewProtocol>TCP</NewProtocol><NewInternalPort>80</NewInternalPort>\
+        <NewProtocol>TCP</NewProtocol><NewInternalPort><http-port></NewInternalPort>\
         <NewInternalClient>192.168.1.1</NewInternalClient><NewEnabled>1</NewEnabled>\
         <NewPortMappingDescription>S20P-TEST</NewPortMappingDescription><NewLeaseDuration>0</NewLeaseDuration>..."'
   R 'nft list ruleset | grep -i 18080; iptables -t nat -L MINIUPNPD -n 2>/dev/null | grep 18080'
@@ -1153,11 +1153,11 @@ A1 → A2 → A3 → A4 → A5
 - 步骤：
   ```sh
   R 'ifdown wan; sleep 10'
-  R 'ip -4 -br addr show br-lan; ss -ltn | grep -E ":22|:80"'
+  R 'ip -4 -br addr show br-lan; ss -ltn | grep -E ":22|:<http-port>"'
   L /   # LAN 管理面
   R 'ifup wan; sleep 12; ip route show default'
   ```
-- 精确预期：WAN 断开期间 LAN 管理面（22/80）仍可达；默认路由消失属预期；`ifup` 后默认路由恢复。
+- 精确预期：WAN 断开期间 LAN 管理面（22/<http-port>）仍可达；默认路由消失属预期；`ifup` 后默认路由恢复。
 - 判定：LAN 管理面中断 → FAIL（需查 netifd/防火墙）。
 - 证据：`F1_wan_down.txt`。
 - 失败动作：记录中断时长、日志与恢复后状态；无法恢复记 FAIL。
@@ -1510,9 +1510,9 @@ A1 → A2 → A3 → A4 → A5
 - 步骤：见 E5；补充：
   ```sh
   R 'uci show dhcp.@dnsmasq[0] | grep -E "port|server"'
-  R 'ss -lntup | grep 7874'
+  R 'ss -lntup | grep <clash-dns-port>'
   ```
-- 精确预期：三者之一可用（dnsmasq:53 / OpenClash:7874 / smartdns:53）；无 LAN DNS 黑洞。
+- 精确预期：三者之一可用（dnsmasq:53 / OpenClash:<clash-dns-port> / smartdns:53）；无 LAN DNS 黑洞。
 - 判定：三者皆失败 → FAIL。
 - 证据：`H6_dns_chain.txt`。
 - 失败动作：记录命令输出与源码/脚本行号；与预期不符记 FAIL 并给出定位。

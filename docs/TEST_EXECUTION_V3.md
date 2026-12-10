@@ -29,7 +29,7 @@
 | L3-01 存储 | PARTIAL | **PARTIAL** | vfat dd；`fsck.fat` 缺失；SMART 不识别模拟器桥 |
 | L3-02 文件系统 | PARTIAL | **PARTIAL** | vfat + 长文件名 + UTF-8 中文文件 OK；ext4/exFAT/NTFS 未测 |
 | L4-01 Samba | PARTIAL（~34 MB/s） | **PARTIAL**（~46 MB/s） | 读写 sha256 一致；仍低于 60 MB/s 阈值 |
-| L4-02 ttyd | PASS | **PASS** | WS 登录/执行/文件；干净启动默认关（`enable=0`），启用后 running/7681 |
+| L4-02 ttyd | PASS | **PASS** | WS 登录/执行/文件；干净启动默认关（`enable=0`），启用后 running/<ttyd-port> |
 | L4-03 通知 v3 | PASS | **PARTIAL** | R2 只验 generic+入队/flush；全 provider 以 R1 记录为准（feishu/dingtalk PASS，其余 NOT RUN） |
 | L4-04 QuickStart/netpolicy | PASS | **PARTIAL** | include/pause/health PASS；真实 API/UI 停用、存量断开、限速/配额实测 NOT RUN（手工等价构造不得记 PASS） |
 | L4-05 nlbwmon | PASS（历史期） | **PASS** | 干净启动 periods 初始空；产生流量后非空（`2026-11-30`） |
@@ -53,7 +53,7 @@
 
 ### L0-02 干净冷启动（全新 eMMC emmc-v1108）
 - 执行：`mkemmc.py --layout s20p … --sysupgrade <8dbb9464>` 生成镜像；更新 preset `dump-dir=emmc-v1108` 后冷启动。
-- 结果：SSH ~105s；`s20p-version`=`v1.1.0`/`5ae8e9a`；`offload=0/0`、`fullcone=1`、`flow=0`；`ttyd=0`、`cmd=/bin/login`、`opt=rendererType=dom`；`smartdns=0 servers=2`；无 panic；uci-defaults 为空；170s 时双守护均 running；ttyd 默认 inactive（无 7681，符合默认安全）。
+- 结果：SSH ~105s；`s20p-version`=`v1.1.0`/`5ae8e9a`；`offload=0/0`、`fullcone=1`、`flow=0`；`ttyd=0`、`cmd=/bin/login`、`opt=rendererType=dom`；`smartdns=0 servers=2`；无 panic；uci-defaults 为空；170s 时双守护均 running；ttyd 默认 inactive（无 <ttyd-port>，符合默认安全）。
 - 证据：`L0-02_cleanboot.txt`、`L0-02_services.txt`
 
 ### L0-05 备份 v3（tiered space check 已验证）
@@ -69,7 +69,7 @@
 - 证据：`L2-02_dns.txt`
 
 ### L2-03 防火墙/MTU
-- `fw4 check` 通过；`V3R2-FWD` 18081→80 规则含 DNAT + reflection + SNAT；删除后 CLEARED。
+- `fw4 check` 通过；`V3R2-FWD` 18081→<http-port> 规则含 DNAT + reflection + SNAT；删除后 CLEARED。
 - MTU：eth1/br-lan 均为 1500；`ping -s 1472` 成功（1480 bytes）。
 - 证据：`L2-03_firewall_mtu.txt`
 
@@ -116,7 +116,7 @@
 ## 2. 本轮新发现/改进
 
 1. **R1→R2 重要改进**：`router-restore --data` 现在输出 `data restored: opt (services restarted, no reboot)` 且设备不重启、ttyd 保持 running。旧版“Rebooting in 5 seconds”误导已修复。
-2. **备份空间门槛仍硬性 1GB**：`need 1048576KB`。500MB vfat U 盘不能作备份目标，文档/UI 应明确。
+2. **备份空间门槛仍硬性 1GB**：`need 1048576KB`。<ipsec-port>MB vfat U 盘不能作备份目标，文档/UI 应明确。
 3. **启动耗时**：干净启动 SSH ~105s，双守护在 ~170s 才双双 running（igmpproxy 先、tailscale 后）。v3.0 的 60–90s 门槛不现实，应统一为“SSH ≤120s，双守护 ≤210s”。
 4. **SMB 性能**：50MB put 显示 46 MB/s（R1 ~35 MB/s，波动大）；仍低于 60 MB/s 目标，属模拟器 vfat + slirp 限制，真机 ext4 需复测。
 5. **工具缺失**：`fsck.fat` 缺失；BusyBox ping 无 `-M do`；SMART 不识别模拟器桥。真机需补 `dumpe2fs`/`fsck.fat` 或替代验证。
@@ -205,8 +205,8 @@
 - 结论：**PASS**。
 
 ### V11-14 public_access / nginx / fail2ban
-- 8443 HTTPS + basic auth：`nginx -t` 通过；TLS 证书 CN=yourhost.example.com；`fail2ban-client status` = 3 jails（nginx-http-401, nginx-http-auth, nginx-luci）。
-- 页面功能：GET 写操作 → 405；带 CSRF token 的 ban → nft `f2b-table` 出现 IP 元素；unban → 清除；`save_file` 非法 nginx 配置 → 自动回滚（原始 hash 恢复，nginx -t 通过）；`reset_auth` → 生成新密码并写入 htpasswd，8443 返回 200。
+- <https-luci-port> HTTPS + basic auth：`nginx -t` 通过；TLS 证书 CN=yourhost.example.com；`fail2ban-client status` = 3 jails（nginx-http-401, nginx-http-auth, nginx-luci）。
+- 页面功能：GET 写操作 → 405；带 CSRF token 的 ban → nft `f2b-table` 出现 IP 元素；unban → 清除；`save_file` 非法 nginx 配置 → 自动回滚（原始 hash 恢复，nginx -t 通过）；`reset_auth` → 生成新密码并写入 htpasswd，<https-luci-port> 返回 200。
 - 性能：页面渲染约 11–15s（同步调用 3 个 `fail2ban-client status`，每个 ~2s），功能正常但慢；host 8s 超时导致误判为挂死。根因已定位为测试超时过短，非固件缺陷，但页面性能可优化。
 - 结论：**PASS**（功能），性能标 PARTIAL（同步 fail2ban 调用）。
 
@@ -216,7 +216,7 @@
 - 结论：**PASS**。
 
 ### V11-16 FastNet same-origin
-- FastNet 守护运行，监听 `127.0.0.1:3200`（非 0.0.0.0）；8444 不监听；LuCI card/summary 返回 `state=ready`。
+- FastNet 守护运行，监听 `127.0.0.1:<fastnet-backend-port>`（非 0.0.0.0）；8444 不监听；LuCI card/summary 返回 `state=ready`。
 - 结论：**PASS**。
 
 ### V11-17 DDNS health / watchdog
@@ -230,7 +230,7 @@
 
 ### V11-19 Tailscale relay disabled
 - `tailscale.settings.enable_relay=0`；UDP 41061 不监听；`shields_up=1`；service_enabled=1；tailscale 处于 Logged out（登录态测试不可跑）。
-- 注：41641 为 tailscaled 主端口，仍在监听，属正常。
+- 注：<tailscale-port> 为 tailscaled 主端口，仍在监听，属正常。
 - 结论：**PASS**（relay 关闭）；登录/子网/exit-node/流量仍 NOT RUN（凭据缺失）。
 
 ### V11-20 release helper / nginx 日志
@@ -241,7 +241,7 @@
 ### R4 新发现
 1. public_access 页面功能完整但渲染 ~11–15s，主因同步执行 3 次 `fail2ban-client status`；host 8s 超时造成"挂死"误判。建议异步/缓存或缩短超时。
 2. `/etc/init.d/nginx relog` 通过 `procd_send_signal` 挂起，但直接 `kill -USR1` 有效；init 入口可改为直接信号。
-3. Tailscale relay 端口在文档中描述为 41641，实际 relay 关闭对应 41061；41641 为 tailscaled 主端口，测试口径需校正。
+3. Tailscale relay 端口在文档中描述为 <tailscale-port>，实际 relay 关闭对应 41061；<tailscale-port> 为 tailscaled 主端口，测试口径需校正。
 
 ### R4 结论
 - v1.1.1 新功能专项 V11-13～V11-20 全部 PASS（含 2 项 PARTIAL：页面性能、relog init 入口）。

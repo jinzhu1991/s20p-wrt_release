@@ -75,7 +75,7 @@ USB 控制器   usb@11200000（xhci-mtk）
 ## B-002 IPTV 只提供 M3U（Xtream 已取消，2026-12-05）
 
 - **决策**：IPTV 只提供 M3U，不再恢复/重写 Xtream API；`iptv-xtream.py` / 8080 不需要。
-- **现有 M3U 链路**：`/etc/iptv-channels.txt` → `channel_sync.py`（每日 04:30）→ `new_channels.txt` → `udpxy 4022`；客户端使用 M3U 地址。
+- **现有 M3U 链路**：`/etc/iptv-channels.txt` → `channel_sync.py`（每日 04:30）→ `new_channels.txt` → `udpxy <udpxy-port>`；客户端使用 M3U 地址。
 - **历史**：曾缺 `/usr/bin/iptv-xtream.py`；备份中只有 `10_disable_services` 引用 `iptvxtream`，无源码，已不再需要。
 
 ## B-003 恢复 IPTV 热插拔与路由修复脚本（待源码）
@@ -107,7 +107,7 @@ USB 控制器   usb@11200000（xhci-mtk）
 ## B-005 Tailscale table 52 被清空导致 TCP 断连（真机已加守护，下次构建内置）
 
 - **登记日期**：2026-12-04
-- **现象**：`tailscale status` 显示节点 active、`tailscale ping` 有 pong，但宿主机 `ssh 100.99.99.1`、TCP 22/80 全部超时；路由器侧 `ip route show table 52` 为空，而 `tailscale0` 仍有 `100.99.99.1/32`。
+- **现象**：`tailscale status` 显示节点 active、`tailscale ping` 有 pong，但宿主机 `ssh 100.99.99.1`、TCP 22/<http-port> 全部超时；路由器侧 `ip route show table 52` 为空，而 `tailscale0` 仍有 `100.99.99.1/32`。
 - **根因**：
   - Tailscale 在 Linux 上把 `100.64.0.0/10`（以及 accept-routes 的子网）放在 **table 52**，主表没有该网段路由；`ip rule 900 to 100.64.0.0/10 lookup 52` 由 tailscaled 自己添加，不是 OpenClash。
   - `/etc/init.d/tailscale` 的 `start_service()` 无条件执行 `/usr/sbin/tailscaled --cleanup`。在守护进程已运行时调用 `start`（脚本/服务重载、手工操作）会清掉 tailscale0 地址、table 52 路由和 nft 规则；procd 又不会启动第二个实例，于是 **status/ping 仍正常（用户态 + disco 直连），但回给对端的 TCP 包无路由**。
@@ -122,14 +122,14 @@ USB 控制器   usb@11200000（xhci-mtk）
 - **注意**：守护只补 `100.64.0.0/10`。accept-routes 的子网路由（如 10.0.1.0/24、192.168.5.0/24）若一并丢失，需要 `tailscale restart` 才能完整恢复。
 - **事故记录**：第一版补丁在 `start_service()` 里直接 `return 0`，procd 收到空实例列表后停掉了 tailscaled，导致真机 Tailscale 离线。已改为“只跳过 cleanup、保留实例声明”；真机恢复用 reboot 或替换 init 后 `restart`。
 - **真机恢复与验证（2026-12-04 13:45）**：替换 init 后首次 `start` 由 procd 干净重启一次（PID 1786→5011），随后再次 `start` PID 保持 5011，确认幂等；`ip route get 100.99.99.2` 走 table 52、`tailscale ping` pong、SSH 正常；mwan3 wan/wanb 双 online、表 1/3 有默认路由、OpenClash 7890、baidu 200、DNS 4。
-- **附带修复**：真机上 `ttyd.@ttyd[0].enable` 为 0，已置 1 并重启，7681 监听 `192.168.100.1`（仓库默认仍为 disabled，见 `91-ttyd-enable`）。
+- **附带修复**：真机上 `ttyd.@ttyd[0].enable` 为 0，已置 1 并重启，<ttyd-port> 监听 `192.168.100.1`（仓库默认仍为 disabled，见 `91-ttyd-enable`）。
 
 ---
 
 ## B-006 ttyd 网页终端空白（WebGL 渲染器失败）
 
 - **登记日期**：2026-12-04
-- **现象**：LuCI 的“终端”页面或 `http://192.168.100.1:7681` 空白，但 ttyd 进程在、7681 在监听、WebSocket 握手 101，服务端日志/抓包已发送 `0ImmortalWrt login: `。
+- **现象**：LuCI 的“终端”页面或 `http://192.168.100.1:<ttyd-port>` 空白，但 ttyd 进程在、<ttyd-port> 在监听、WebSocket 握手 101，服务端日志/抓包已发送 `0ImmortalWrt login: `。
 - **根因**：ttyd 1.7.7 前端默认 `rendererType: "webgl"`。WebGL 不可用、被浏览器禁用或驱动异常时，xterm 的 WebGL renderer 不创建 `.xterm-rows`，画面空白；PTY 数据其实已到达客户端。
 - **定位方法**：Chrome CDP 对比 `?rendererType=webgl|canvas|dom`：
   - webgl/canvas：`.xterm-rows` 不存在，空白
@@ -137,7 +137,7 @@ USB 控制器   usb@11200000（xhci-mtk）
 - **修复（真机已做）**：
   - `uci add_list ttyd.@ttyd[0].client_option='rendererType=dom'` + `uci commit ttyd` + `/etc/init.d/ttyd restart`
   - 仓库 `91-ttyd-enable` 也会写入该选项（仍保持 ttyd 默认 disabled 的安全策略）。
-- **验收**：`http://192.168.100.1:7681` 出现 `ImmortalWrt login:`，可登录执行命令；浏览器需强制刷新一次以丢弃旧页面。
+- **验收**：`http://192.168.100.1:<ttyd-port>` 出现 `ImmortalWrt login:`，可登录执行命令；浏览器需强制刷新一次以丢弃旧页面。
 
 ---
 
@@ -151,8 +151,8 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 ## B-008 igmpproxy 崩溃循环
 
-- 配置 upstream 是 `network wan`、`altnet 192.168.1.0/24`，但 IPTV 源在 `pppoe-iptv`（10.114.170.80）。
-- 日志 `No interfaces found for source 10.114.170.80`，procd `crash loop 6 crashes`。
+- 配置 upstream 是 `network wan`、`altnet 192.168.1.0/24`，但 IPTV 源在 `pppoe-iptv`（10.114.170.<http-port>）。
+- 日志 `No interfaces found for source 10.114.170.<http-port>`，procd `crash loop 6 crashes`。
 - 2026-12-04 17:xx 真机已修：upstream `iptv`、zone `iptv`，初始 altnet `10.114.0.0/16`；igmpproxy running，配置为 `phyint pppoe-iptv upstream`，udpxy 200。
 - 2026-12-05 随访：IPTV 组播源实际为 `113.136.x.x`，日志报 `source address ... not in any valid net`；真机 altnet 增加 `113.136.0.0/16`，重启后运行正常。
 - **2026-12-07 复发**：10:44 出现 `procd: Instance igmpproxy::instance1 in a crash loop 6 crashes`；手动启动后稳定。根因是 init 里的 `procd_add_interface_trigger "interface.*" ... reload`：IPTV 接口事件会反复 stop/start，旧实例尚未释放 MC-Router API，新实例报 `Address in use`，procd 6 次后判定 crash loop。
@@ -169,7 +169,7 @@ USB 控制器   usb@11200000（xhci-mtk）
 ## B-010 smartdns / hd-idle 未启用
 
 - `smartdns.@smartdns[0].enabled='0'`，`hd-idle.@hd-idle[0].enabled='0'`；两者都是 `active with no instances`。
-- 当前 DNS 走 dnsmasq + OpenClash（7874）；`sda` 是 SD 读卡器，不建议对它做 hd-idle 休眠。
+- 当前 DNS 走 dnsmasq + OpenClash（<clash-dns-port>）；`sda` 是 SD 读卡器，不建议对它做 hd-idle 休眠。
 - 下一版：决定启用/配置还是从镜像移除，避免“装了但没跑”。
 
 ## B-011 挂载路径与文档不一致
@@ -243,7 +243,7 @@ USB 控制器   usb@11200000（xhci-mtk）
 ## B-018 Aria2 init 不自动创建下载目录（2026-12-05 真机已修，下一版内置）
 
 - **现象**：UCI `aria2.main.dir=/mnt/sd/Aria2` 但目录不存在；`/etc/init.d/aria2` 先执行 `[ -d "$dir" ]`，不存在就直接报 `Please create download dir first.` 退出，后面的 `_make_dir "$dir"` 永远执行不到。LuCI 只显示“Aria2 - 运行状态”，看不到错误。
-- **真机修复**：创建 `/mnt/sd/Aria2`，`chown aria2:aria2`、`chmod 775`；同步 UCI 与 `aria2.conf.main` 的 `dir`；服务 running，RPC 6800 正常，测试下载成功。
+- **真机修复**：创建 `/mnt/sd/Aria2`，`chown aria2:aria2`、`chmod 775`；同步 UCI 与 `aria2.conf.main` 的 `dir`；服务 running，RPC <aria2-rpc-port> 正常，测试下载成功。
 - **下一版**：用 `wrt_core/files/S20P-WIFI-YES/etc/init.d/aria2` 覆盖包内 init，在检查前创建目录；`/mnt/*` 先确认父挂载存在，避免在 overlay 上误建；创建后 `chown "${user:-root}"`、`chmod 775`。
 
 ---
@@ -305,23 +305,23 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 ## B-024 WAN 暴露面复核（2026-12-07）
 
-- **2026-12-09 更新**：FastNet `3200/tcp` 已关闭，新增公网 LuCI `8443/tcp`；当前保留入站为 `8025/tcp`、`18065/tcp`、`6881-6999/tcp+udp`、`6000/udp`、`41641/udp`、`500/udp`、`8443/tcp`。以下为 2026-12-07 历史记录。
+- **2026-12-09 更新**：FastNet `<fastnet-backend-port>/tcp` 已关闭，新增公网 LuCI `<https-luci-port>/tcp`；当前保留入站为 `<frp-port>/tcp`、`<frp-tunnel-port>/tcp`、`<aria2-port>-<aria2-port-end>/tcp+udp`、`<frp-p2p-port>/udp`、`<tailscale-port>/udp`、`<ipsec-port>/udp`、`<https-luci-port>/tcp`。以下为 2026-12-07 历史记录。
 - 当前 WAN 允许的入站端口：
-  - `8025/tcp` FRP
-  - `18065/tcp` FRP 隧道
+  - `<frp-port>/tcp` FRP
+  - `<frp-tunnel-port>/tcp` FRP 隧道
   - `8897/tcp` linkease
-  - `3200/tcp` fastnet
-  - `6881-6999/tcp+udp` aria2/BT
-  - `6000/udp` FRP P2P
-  - `41641/udp` Tailscale
-  - `500/udp` IPSec
-- FRP、Tailscale、IPSec 属于明确需要；`3200/tcp` FastNet 外网测速和 `6881-6999/tcp+udp` aria2/BT 经确认需要保留。
+  - `<fastnet-backend-port>/tcp` fastnet
+  - `<aria2-port>-<aria2-port-end>/tcp+udp` aria2/BT
+  - `<frp-p2p-port>/udp` FRP P2P
+  - `<tailscale-port>/udp` Tailscale
+  - `<ipsec-port>/udp` IPSec
+- FRP、Tailscale、IPSec 属于明确需要；`<fastnet-backend-port>/tcp` FastNet 外网测速和 `<aria2-port>-<aria2-port-end>/tcp+udp` aria2/BT 经确认需要保留。
 - **2026-12-07 决定**：`8897/tcp` LinkEase/易有云不使用，已关闭：
   - `linkease_app_entry.main.enabled=0`，服务 stop + disable，进程和 `19290` 监听均消失。
   - `firewall.linkease.enabled=0`，`fw4` reload 后 WAN 链不再有 `dport 8897`。
   - 新增 `etc/uci-defaults/96-disable-linkease`，下一版首次启动自动执行；保留包本身，避免 iStore 依赖问题。
-- 当前 WAN 入站保留：`8025/tcp`、`18065/tcp`、`3200/tcp`、`6881-6999/tcp+udp`、`6000/udp`、`41641/udp`、`500/udp`（ISAKMP 在 `accept_to_lan` 链，仍生效）。
-- `8767`（ysp-live）、`6800/6972`（aria2 RPC/BT）、`7681`（ttyd）、`7890`（OpenClash）、`22/80` 当前没有 WAN 放行，保持。
+- 当前 WAN 入站保留：`<frp-port>/tcp`、`<frp-tunnel-port>/tcp`、`<fastnet-backend-port>/tcp`、`<aria2-port>-<aria2-port-end>/tcp+udp`、`<frp-p2p-port>/udp`、`<tailscale-port>/udp`、`<ipsec-port>/udp`（ISAKMP 在 `accept_to_lan` 链，仍生效）。
+- `8767`（ysp-live）、`<aria2-rpc-port>/6972`（aria2 RPC/BT）、`<ttyd-port>`（ttyd）、`7890`（OpenClash）、`22/<http-port>` 当前没有 WAN 放行，保持。
 
 ---
 
@@ -377,12 +377,12 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 - **登记日期**：2026-12-08
 - **现状**：真机 frps 以 `/usr/bin/frps -c /var/etc/frps.ini` 运行，旧 INI：
-  `bind_port=8025`、`bind_udp_port=6000`、`dashboard_port=9080`、`dashboard_user/pwd`、`token`、`transport.tls.force=true`。
+  `bind_port=<frp-port>`、`bind_udp_port=<frp-p2p-port>`、`dashboard_port=<frps-dashboard-port>`、`dashboard_user/pwd`、`token`、`transport.tls.force=true`。
 - **官方包**：`feeds/packages/net/frp` 0.71.1，init 生成 `/var/etc/frps.toml`，从 `/etc/config/frp` 的 `common` 段读取；`frps.uci-defaults` 只迁移 UCI 字段，不读 `/var/etc/frps.ini`。
-- **风险**：直接切官方 feed 会丢 8025/6000/9080/token 配置，frps 起不来。
+- **风险**：直接切官方 feed 会丢 <frp-port>/<frp-p2p-port>/<frps-dashboard-port>/token 配置，frps 起不来。
 - **任务**：
   1. 写迁移脚本，把 `/var/etc/frps.ini` 转成 `/etc/config/frp`（bind_addr/bind_port、bind_udp_port、quic_bind_port、admin_addr/port/user/pwd、token、tls_force）。
-  2. 保留旧 INI 备份；迁移后检查 8025/6000/9080 监听与 token。
+  2. 保留旧 INI 备份；迁移后检查 <frp-port>/<frp-p2p-port>/<frps-dashboard-port> 监听与 token。
   3. 确认 `luci-app-frps` 与 0.71.1 TOML 字段兼容。
   4. 真机验证通过后，再把 `frp` 从 custom_feed 移除。
 
@@ -411,39 +411,39 @@ USB 控制器   usb@11200000（xhci-mtk）
 
 ## B-030 公网 LuCI：HTTPS + Basic Auth + fail2ban（2026-12-09 已实现）
 
-- **目标**：公网只开 8443，LuCI 必须 HTTPS + Basic Auth + fail2ban；LAN/Tailscale/SSH 不受影响。
+- **目标**：公网只开 <https-luci-port>，LuCI 必须 HTTPS + Basic Auth + fail2ban；LAN/Tailscale/SSH 不受影响。
 - **实现**：
-  - `nginx-ssl` 监听 8443，反代 `127.0.0.1:80` uhttpd/LuCI；
+  - `nginx-ssl` 监听 <https-luci-port>，反代 `127.0.0.1:<http-port>` uhttpd/LuCI；
   - <ddns-provider-b>：ACME DNS-01，Let's Encrypt RSA 证书（`YR2 ← Root YR ← ISRG Root X1`），自动续期；
-  - f<ddns-provider-a>：家宽 80/443 被封、<ddns-provider-a> 无 CNAME/TXT/AAAA，使用 10 年自签证书；
+  - f<ddns-provider-a>：家宽 <http-port>/<https-port> 被封、<ddns-provider-a> 无 CNAME/TXT/AAAA，使用 10 年自签证书；
   - Basic Auth 用户 `<basic-auth-user>`，密码在 `/root/luci-public-password.txt`；
-  - fail2ban 两个 jail（Basic Auth 401、LuCI 登录 403），nftables 只 drop 8443。
+  - fail2ban 两个 jail（Basic Auth 401、LuCI 登录 403），nftables 只 drop <https-luci-port>。
 - **文件**：`docs/PUBLIC_LUCI_20261209.md`、`wrt_core/files/S20P-WIFI-YES/etc/nginx/**`、`etc/fail2ban/**`、`usr/bin/luci-public-cert`、`usr/bin/luci-f<ddns-provider-a>-cert`、`usr/bin/luci-public-passwd`、`etc/uci-defaults/95-luci-public`。
 - **验证**：<ddns-provider-b> 证书链校验 0；f<ddns-provider-a> 自签 SAN 正确；两域名 401/200；LuCI 登录 302→200；fail2ban-regex 匹配；fw4 reload 后封禁保留。
 - **限制**：DDNSTO 仍是另一条入口，不受本方案保护；如要求唯一入口需停用 DDNSTO。
 
 ---
 
-## B-031 FastNet 预装 + 8443 同源嵌入（2026-12-09 已实现/待构建）
+## B-031 FastNet 预装 + <https-luci-port> 同源嵌入（2026-12-09 已实现/待构建）
 
-- **现象**：LuCI 是 HTTPS 8443，FastNet Web UI 是 HTTP 3200；首页测速卡片提示“当前 HTTPS 页面无法嵌入 HTTP 测速服务，请在新窗口打开 FastNet”。
+- **现象**：LuCI 是 HTTPS <https-luci-port>，FastNet Web UI 是 HTTP <fastnet-backend-port>；首页测速卡片提示“当前 HTTPS 页面无法嵌入 HTTP 测速服务，请在新窗口打开 FastNet”。
 - **修复**：
-  - 不新增端口：nginx 在现有 8443 增加 `/webui/`、`/api/`、`/ping`、`/upload`、`/apps/fastnet/` 同源 location，反代到 `127.0.0.1:3200`。
-  - FastNet 改为 `127.0.0.1:3200`，删除 WAN 3200 规则；已废弃的 8444 方案和文件移除。
-  - `luci-app-fastnet` 控制器 `action_embed` 返回 `https://host:8443/webui/`。
-  - QuickStart 卡片 chunk 接受 HTTPS，不再标记 mixedContent；卡片/chunk 加 `?v=fastnet-8443` 缓存刷新。
+  - 不新增端口：nginx 在现有 <https-luci-port> 增加 `/webui/`、`/api/`、`/ping`、`/upload`、`/apps/fastnet/` 同源 location，反代到 `127.0.0.1:<fastnet-backend-port>`。
+  - FastNet 改为 `127.0.0.1:<fastnet-backend-port>`，删除 WAN <fastnet-backend-port> 规则；已废弃的 8444 方案和文件移除。
+  - `luci-app-fastnet` 控制器 `action_embed` 返回 `https://host:<https-luci-port>/webui/`。
+  - QuickStart 卡片 chunk 接受 HTTPS，不再标记 mixedContent；卡片/chunk 加 `?v=fastnet-<https-luci-port>` 缓存刷新。
   - CBI “Open Web UI” 链接带 `proto=`。
-  - FastNet 路径只允许 loopback、LAN、Tailscale/ULA；公网 8443 LuCI 正常，但 FastNet 返回 403。
-- **预装**：FastNet 0.8.10 二进制构建时从 KoolCenter 下载并 SHA256 校验；LuCI/Card/init/config/8443 location 进 overlay；不启用 LinkEase 服务。
+  - FastNet 路径只允许 loopback、LAN、Tailscale/ULA；公网 <https-luci-port> LuCI 正常，但 FastNet 返回 403。
+- **预装**：FastNet 0.8.10 二进制构建时从 KoolCenter 下载并 SHA256 校验；LuCI/Card/init/config/<https-luci-port> location 进 overlay；不启用 LinkEase 服务。
 - **文件**：`docs/PUBLIC_LUCI_20261209.md`、`build.sh`（prepare_fastnet_binary）、`etc/nginx/conf.d/luci-common.locations`、`usr/lib/lua/luci/{controller/fastnet.lua,model/cbi/fastnet.lua,model/fastnet/card.lua,view/fastnet/status.htm}`、`usr/share/fastnet/**`、`www/luci-static/fastnet/**`、`etc/uci-defaults/{95-luci-public,96-fastnet-https-card,99-fastnet}`。
-- **验证**：Tailscale 源访问 8443 `/webui/`、`/api/nat` 均 200；公网源 LuCI 200、`/webui/` 403；8444/3200 公网不可连；embed JSON 返回 8443 同源 URL；FastNet 仅 `127.0.0.1:3200` 监听。
-- **限制**：公网登录不提供测速；f<ddns-provider-a> 复用 8443 自签证书，首次需接受警告。
+- **验证**：Tailscale 源访问 <https-luci-port> `/webui/`、`/api/nat` 均 200；公网源 LuCI 200、`/webui/` 403；8444/<fastnet-backend-port> 公网不可连；embed JSON 返回 <https-luci-port> 同源 URL；FastNet 仅 `127.0.0.1:<fastnet-backend-port>` 监听。
+- **限制**：公网登录不提供测速；f<ddns-provider-a> 复用 <https-luci-port> 自签证书，首次需接受警告。
 
 ---
 
 ## B-032 Tailscale 直连防火墙 / Peer Relay 关闭（2026-12-09）
 
-- 保留 **UDP 41641** 直连；**UDP 41061 Peer Relay 已关闭**，WAN 规则和监听均已移除。
+- 保留 **UDP <tailscale-port>** 直连；**UDP 41061 Peer Relay 已关闭**，WAN 规则和监听均已移除。
 - `etc/uci-defaults/88-tailscale-firewall` 首次启动只确保 `Tailscale-Direct`，并清理旧 `Tailscale-Peer-Relay`/41061 规则。
 - `etc/hotplug.d/iface/90-tailscale-route-guard` 在 tailscale0 启动时显式执行 `tailscale set --relay-server-port=""`，避免旧状态残留 41061 监听。
 - `rd203` 已在控制面板取消 `10.0.1.0/24` 通告；路由器路由表只剩 `192.168.5.0/24`，无需额外路由过滤。
