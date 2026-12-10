@@ -84,15 +84,51 @@ sd_mounted() {
 	[ -n "$(sd_mounts 2>/dev/null)" ]
 }
 
+# Stop every service that keeps files open under /mnt/* before umount.
+# aria2/samba are the obvious writers, but the persistent syslog follower
+# (logread -f writing /mnt/sd/logs/syslog.log, managed by the "log"
+# service) holds the mount busy forever if left running, and miniupnpd
+# may hold media files open. Stopping logd briefly is safe: its output
+# during the switch is simply not recorded to the USB log file.
 stop_storage() {
+	/etc/init.d/miniupnpd stop >/dev/null 2>&1
 	/etc/init.d/aria2 stop >/dev/null 2>&1
 	/etc/init.d/samba4 stop >/dev/null 2>&1
+	/etc/init.d/log stop >/dev/null 2>&1
 	sync
 }
 
 start_storage() {
+	/etc/init.d/log start >/dev/null 2>&1
 	/etc/init.d/samba4 start >/dev/null 2>&1
 	/etc/init.d/aria2 start >/dev/null 2>&1
+	/etc/init.d/miniupnpd start >/dev/null 2>&1
+}
+
+# List processes keeping $1 (a mountpoint) busy, for the abort message.
+list_blockers() {
+	local mnt="$1" p fd target cmd cwd
+	for p in /proc/[0-9]*; do
+		[ -r "$p/cmdline" ] || continue
+		cmd=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null | cut -c1-60)
+		cwd=$(readlink "$p/cwd" 2>/dev/null)
+		case "$cwd" in
+			"$mnt"|"$mnt"/*)
+				echo "blocked by pid=${p#/proc/} cwd=$cwd cmd=$cmd" >&2
+				continue
+				;;
+		esac
+		for fd in "$p"/fd/*; do
+			[ -e "$fd" ] || continue
+			target=$(readlink "$fd" 2>/dev/null)
+			case "$target" in
+				"$mnt"|"$mnt"/*)
+					echo "blocked by pid=${p#/proc/} fd=$target cmd=$cmd" >&2
+					break
+					;;
+			esac
+		done
+	done
 }
 
 remount_sd() {
@@ -175,6 +211,8 @@ apply_mode() {
 				unmounted="$unmounted$m
 "
 			else
+				echo "$m is busy; processes holding it open:" >&2
+				list_blockers "$m"
 				echo "$m is busy; stop writers and unmount it first" >&2
 				if [ -n "$unmounted" ]; then
 					remount_list "$unmounted" || echo "failed to remount storage after abort" >&2
