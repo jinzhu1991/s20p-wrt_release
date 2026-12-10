@@ -1,7 +1,10 @@
 #!/bin/sh
 # ddns-health - compare the DDNS updater's last IP with the published DNS record.
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-# Notifies once per status change (or every 6h while still bad).
+# Notifies once per bad episode, then every 6h while still bad. All
+# non-ok statuses are the same episode for alerting: ISP IPv6 prefix
+# rotation makes the record flap provider-error -> dns-mismatch -> ok,
+# and alerting on every status change spammed one webhook per flap.
 CONF=ddns
 STATE=/var/run/ddns-health
 LOG=/var/log/ddns-health.log
@@ -95,7 +98,7 @@ for section in $(uci -q show "$CONF" 2>/dev/null | sed -n 's/^ddns\.\([^.]*\)=se
 		echo 0 > "$STATE/$section.notify"
 	else
 		log "$section $status ip=${ip:-none} dns=${dns_list:-none} err=${err:-none}"
-		if [ "$prev" != "$status" ] || [ $((now - last)) -ge "$RETRY_NOTIFY" ]; then
+		if [ -z "$prev" ] || [ "$prev" = "ok" ] || [ $((now - last)) -ge "$RETRY_NOTIFY" ]; then
 			notify "$section $status; current=${ip:-none}; dns=${dns_list:-none}; err=${err:-none}"
 			echo "$now" > "$STATE/$section.notify"
 		fi

@@ -145,20 +145,93 @@ def _public_ip(value):
             and not ip.is_reserved and not ip.is_unspecified)
 
 
+_PUBLIC_DNS = ('223.5.5.5', '119.29.29.29')
+
+
+def _ips_via_public_dns(host):
+    """Resolve via a public resolver, bypassing Clash Fake-IP.
+
+    The system resolver goes through OpenClash fake-ip mode, which
+    answers with 198.18.0.0/15 placeholder addresses. Those are not
+    routable answers, so the public-address check rejected every
+    source. Querying a public resolver directly yields the real
+    addresses; curl is then pinned to a validated one with --resolve.
+    """
+    for server in _PUBLIC_DNS:
+        try:
+            r = subprocess.run(['nslookup', host, server],
+                               capture_output=True, text=True, timeout=10)
+        except Exception:
+            continue
+        ips = []
+        for line in (r.stdout or '').splitlines():
+            line = line.strip()
+            if not line.startswith('Address:'):
+                continue
+            value = line.split(':', 1)[1].strip().split('#')[0].strip()
+            if value == server:
+                continue
+            try:
+                value = str(ipaddress.ip_address(value))
+            except ValueError:
+                continue
+            if value not in ips:
+                ips.append(value)
+        if ips:
+            return ips
+    return []
+
+
 @functools.lru_cache(maxsize=512)
-def _public_host(host, port):
+def _validated_ips(host, port):
     host = host.lower().rstrip('.')
     if host == 'localhost' or host.endswith('.localhost'):
-        return False
+        return ()
+    try:
+        literal = str(ipaddress.ip_address(host.split('%', 1)[0]))
+        return (literal,) if _public_ip(literal) else ()
+    except ValueError:
+        pass
+    ips = _ips_via_public_dns(host)
+    if ips:
+        # Reject mixed public/private answers so a hostname cannot
+        # select an internal address on a later resolver query. Do not
+        # fall back to another resolver in that case.
+        return tuple(ips) if all(_public_ip(ip) for ip in ips) else ()
+    # Public DNS unreachable: fall back to the system resolver only if
+    # it returns exclusively public addresses (Fake-IP 198.18/15
+    # answers fail _public_ip and are rejected here too).
     try:
         answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError:
-        return False
-    if not answers:
-        return False
-    # Reject mixed public/private answers so a hostname cannot select an
-    # internal address on a later resolver query.
-    return all(_public_ip(answer[4][0]) for answer in answers)
+        return ()
+    values = []
+    for answer in answers:
+        value = answer[4][0].split('%', 1)[0]
+        if value not in values:
+            values.append(value)
+    if values and all(_public_ip(value) for value in values):
+        return tuple(values)
+    return ()
+
+
+def _public_host(host, port):
+    return bool(_validated_ips(host, port))
+
+
+def _curl_resolve_args(url):
+    """Pin curl to a validated public address (--resolve host:port:ip)."""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or '').lower().rstrip('.')
+        port = parts.port or (443 if parts.scheme == 'https' else 80)
+    except ValueError:
+        return []
+    ips = _validated_ips(host, port)
+    if not ips:
+        return []
+    chosen = next((ip for ip in ips if ':' not in ip), ips[0])
+    return ['--resolve', f'{host}:{port}:{chosen}']
 
 
 def public_url(url):
@@ -187,7 +260,8 @@ def curl_code(url, timeout=5):
         r = subprocess.run(
             ['curl', '-q', '-sS', '--fail', '--noproxy', '*', '--proto', '=http,https',
              '--max-filesize', str(MAX_PROBE_BYTES), '-m', str(timeout),
-             '-o', '/dev/null', '-w', '%{http_code}/%{size_download}', url],
+             '-o', '/dev/null', '-w', '%{http_code}/%{size_download}']
+            + _curl_resolve_args(url) + [url],
             capture_output=True, timeout=timeout + 3)
         if r.returncode != 0:
             return '000', 0
@@ -308,7 +382,8 @@ def fetch_source(tag, url):
         r = subprocess.run(
             ['curl', '-q', '-sS', '--fail', '--noproxy', '*', '--proto', '=http,https',
              '--max-filesize', str(MAX_SOURCE_BYTES), '-m', '60',
-             '-o', path, '-w', '%{http_code}', url],
+             '-o', path, '-w', '%{http_code}']
+            + _curl_resolve_args(url) + [url],
             capture_output=True, timeout=70)
         code = r.stdout.decode('utf-8', 'replace').strip()
         size = os.path.getsize(path)

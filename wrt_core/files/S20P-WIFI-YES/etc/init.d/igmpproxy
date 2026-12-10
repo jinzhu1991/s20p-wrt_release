@@ -3,7 +3,9 @@
 
 START=99
 USE_PROCD=1
-PROG=/usr/sbin/igmpproxy
+# S20P: run via wrapper so igmpproxy 0.4 segfault exits (rc=139) are logged
+# instead of being silently masked by procd respawn.
+PROG=/usr/bin/igmpproxy-wrap.sh
 CONFIGFILE=/var/etc/igmpproxy.conf
 
 igmp_header() {

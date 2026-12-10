@@ -1,5 +1,0 @@
-#!/bin/sh
-# S20P: enable the igmpproxy watchdog on first boot.
-[ -x /etc/init.d/igmpproxy ] && /etc/init.d/igmpproxy enable >/dev/null 2>&1
-[ -x /etc/init.d/igmpproxy-guard ] && /etc/init.d/igmpproxy-guard enable >/dev/null 2>&1
-exit 0

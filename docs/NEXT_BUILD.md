@@ -1,6 +1,14 @@
 # S20P 下一版固件梳理（稳定性修订版）
 
-更新时间：2026-12-09
+更新时间：2026-12-10
+
+## 2026-12-10 运行时修复（已部署真机，待并入下一次构建）
+
+- **igmpproxy 默认关闭（P0）**：路由器 IPTV 走 udpxy 组播转单播（udpxy 自己在 pppoe-iptv 上订组），不需要下游 IGMP 代理；igmpproxy 在 br-lan 监听下游加入时，Fnos 的 SSDP/mDNS 短命路由过期删除会触发 igmpproxy 0.4 段错误（rc=139）反复重启。改为默认停用 igmpproxy + igmpproxy-guard 并删除 iface 热插拔复活脚本；包保留供手动启用（包装脚本 `igmpproxy-wrap.sh` 记录退出码）。真机验证：停用状态下 udpxy 拉流 200、9 秒 10.2MB。见 `95-igmpproxy-default-off`。
+- **channel_sync Fake-IP 误拒修复**：系统解析经 Clash Fake-IP 返回 198.18/15，脚本公网地址校验误拒全部源。改为经公共 DNS（223.5.5.5/119.29.29.29）取真实地址校验，并用 curl `--resolve` 钉住校验过的 IP（同时消除 TOCTOU）。真机验证：两源返回真实 Cloudflare/Fastly 地址且放行，私网地址仍拒绝。
+- **DDNS 告警合并去重**：provider-error 与 dns-mismatch 在 IPv6 前缀轮换时交替出现，按状态变化逐次通知刷屏。非 ok 状态合并为同一故障期，仅故障期开始与每 6 小时重发通知（状态文件仍逐次记录）。
+- **Samba 让出主浏览器**：路由器 nmbd 与 Fnos 抢 `WORKGROUP<1d>`（模板注入 `local/domain/preferred master = no`，`94-samba-master-off`）；nmbd 保留自身名字注册，Fnos 为唯一主浏览器，双方共享可用。
+- **tailscaled 日志丢弃**：procd stdout/stderr 参数无法丢弃输出（0=继承 syslog 管道），改由 `tailscaled-wrap.sh` 按 UCI `log_stdout/log_stderr` 重定向到 /dev/null（构建补丁在 `target_fixes.sh`；97 号 uci-defaults 默认置 0）。真机验证：fd 指向 /dev/null、logread 20 秒零增长、直连 ping 正常。
 
 **最终状态：v1.1.0 已构建并验证完成，SHA256 `fb7ac9f4b5bddd59f84befdb95ec5570b65202d700957d12565ebf683d1dac2d`，git `73c2692`。发布说明见 `docs/RELEASE_v1.1.0.md`。**
 

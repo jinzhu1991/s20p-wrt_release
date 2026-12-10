@@ -176,6 +176,11 @@ if ! uci -q get tailscale.settings.dns_mode >/dev/null 2>&1; then
 fi
 
 ensure disable_fw_config 0
+# tailscaled logs everything (route monitor, disco, control) to stderr
+# by default, which floods logread at daemon.err and buries real faults.
+# procd stdout/stderr to syslog off; re-enable temporarily for debugging.
+uci set tailscale.settings.log_stdout='0'
+uci set tailscale.settings.log_stderr='0'
 ensure enable_relay 0
 ensure relay_server_port ''
 ensure daemon_reduce_memory 0

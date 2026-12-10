@@ -1,0 +1,24 @@
+#!/bin/sh
+# S20P: router nmbd must not claim the WORKGROUP master-browser name.
+#
+# WORKGROUP<1d> can have exactly one owner per subnet. The Fnos NAS is
+# this LAN's file server and browse master; with the router's default
+# settings both registered <1d> and conflicted every few minutes
+# (standard_fail_register in log.nmbd). local/domain/preferred master
+# off makes the router yield <1d> to the NAS while keeping nmbd alive:
+# the router still registers its own server name (IMMORTALWRT<00/20>)
+# and its shares are announced to, and listed by, the NAS browse list.
+# There is no UCI knob for these; the init script regenerates
+# smb.conf from this template on every start, so edit the template.
+# Idempotent; safe to re-run on upgrades.
+[ -f /etc/samba/smb.conf.template ] || exit 0
+T=/etc/samba/smb.conf.template
+sed -i \
+	-e 's|#local master.*|local master = no|' \
+	-e 's|#preferred master.*|preferred master = no|' \
+	"$T"
+grep -q '^[[:space:]]*domain master = no' "$T" || {
+	awk '/local master = no/{print; print "\tdomain master = no"; next} {print}' "$T" > "$T.tmp" && \
+		cat "$T.tmp" > "$T" && rm -f "$T.tmp"
+}
+exit 0

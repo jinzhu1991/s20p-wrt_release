@@ -1,0 +1,14 @@
+#!/bin/sh
+# S20P: igmpproxy is off by default.
+#
+# IPTV on this router is multicast-to-unicast via udpxy: udpxy joins the
+# upstream groups on pppoe-iptv itself and serves unicast HTTP to LAN
+# clients, so no downstream IGMP proxying is needed. igmpproxy's
+# downstream listener on br-lan only attracted LAN discovery joins
+# (SSDP/mDNS), whose route expiry segfaults igmpproxy 0.4 (rc=139).
+# The package and guard remain installed for manual enable if a direct
+# multicast client ever appears; the hotplug starter is removed so an
+# iptv ifup cannot resurrect it.
+[ -x /etc/init.d/igmpproxy ] && /etc/init.d/igmpproxy disable >/dev/null 2>&1
+[ -x /etc/init.d/igmpproxy-guard ] && /etc/init.d/igmpproxy-guard disable >/dev/null 2>&1
+exit 0

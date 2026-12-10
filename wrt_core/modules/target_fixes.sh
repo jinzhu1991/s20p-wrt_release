@@ -290,6 +290,28 @@ EOF
         echo "Applied tailscale cleanup-while-running patch"
     fi
 
+    # S20P: tailscaled logs everything (route monitor, disco, control) at
+    # err level and floods logread. procd stdout/stderr params cannot
+    # discard it (0 inherits procd's syslog pipe, a path string is
+    # ignored), so run the daemon via tailscaled-wrap.sh, which sends
+    # output to /dev/null unless UCI log_stdout/log_stderr is 1.
+    if [ -f "$ts_init" ] && ! grep -q 'tailscaled-wrap' "$ts_init"; then
+        if ! python3 - "$ts_init" <<'PYEOF'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+old = 'procd_set_param command /usr/sbin/tailscaled'
+new = 'procd_set_param command /usr/bin/tailscaled-wrap.sh'
+assert old in s, 'tailscale command line not found'
+p.write_text(s.replace(old, new))
+PYEOF
+        then
+            echo "WARNING: tailscale wrapper patch failed to apply - rebase needed" >&2
+        else
+            echo "Applied tailscale wrapper patch"
+        fi
+    fi
+
     # appfilter bundles the LuCI ACL json that luci-app-oaf also ships;
     # apk rejects the duplicate file. The LuCI app is the proper owner.
     local oaf_mk="$BUILD_DIR/feeds/custom_feed/open-app-filter/Makefile"
