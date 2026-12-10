@@ -13,14 +13,12 @@ auth_basic $luci_auth_realm;
 auth_basic_user_file /etc/nginx/luci.htpasswd;
 
 # FastNet Web UI/API, same-origin through the LuCI HTTPS port.
-# LAN/Tailscale only: public LuCI still works on 8443, but speed tests do not.
+# Public LuCI users who have logged in may use FastNet; unauthenticated
+# clients are still stopped by auth_basic (realm "LuCI Public") above.
 location ~ ^/(webui/|api/|ping$|upload$) {
-    allow 127.0.0.1;
-    allow ::1;
-    allow 192.168.100.0/24;
-    allow 100.64.0.0/10;
-    allow fc00::/7;
-    deny all;
+    # No allow/deny: auth_basic is the gate; any authenticated LuCI session
+    # (including from the WAN) may reach FastNet. The backend binds only to
+    # 127.0.0.1:3200, so there is no direct port exposure either way.
 
     # No X-Frame-Options on FastNet paths: the LAN HTTP page embeds this
     # HTTPS UI cross-origin (different scheme/port), and SAMEORIGIN would
@@ -46,15 +44,10 @@ location ~ ^/(webui/|api/|ping$|upload$) {
     access_log off;
 }
 
-# FastNet LuCI endpoints (card/embed/browser-origin): same LAN/Tailscale
-# policy as /webui/. Public LuCI stays usable, but FastNet does not.
+# FastNet LuCI endpoints (card/embed/browser-origin): authenticated users
+# only, gated by auth_basic above. Public LuCI stays usable.
 location ~ ^/cgi-bin/luci/admin/services/fastnet/(card/|embed|browser-origin) {
-    allow 127.0.0.1;
-    allow ::1;
-    allow 192.168.100.0/24;
-    allow 100.64.0.0/10;
-    allow fc00::/7;
-    deny all;
+    # No allow/deny: auth_basic is the gate.
 
     proxy_pass http://127.0.0.1:80;
     proxy_http_version 1.1;
@@ -69,12 +62,7 @@ location ~ ^/cgi-bin/luci/admin/services/fastnet/(card/|embed|browser-origin) {
 }
 
 location /apps/fastnet/ {
-    allow 127.0.0.1;
-    allow ::1;
-    allow 192.168.100.0/24;
-    allow 100.64.0.0/10;
-    allow fc00::/7;
-    deny all;
+    # No allow/deny: auth_basic is the gate.
     add_header X-Content-Type-Options "nosniff" always;
 
     proxy_pass http://127.0.0.1:3200/;
