@@ -265,9 +265,9 @@ nlbwmon    periods 有当前周期
 定时任务   crontab 含 iptvguard/netguard/channel_sync/epg_update/iptvcheck
 ysp-live   8767 监听，5 个频道可拉流（/opt/ysp 存在时）
 WAN 端口   8897/3200/8444 不再放行；6881-6999 按需保留；LuCI 公网入口为 8443
-公网 LuCI  https://saldm.dynv6.net:8443 证书有效；https://saldm.f3322.net:8443 自签可继续；两者 401→200
+公网 LuCI  https://<ddns-primary>:8443 证书有效；https://<ddns-backup>:8443 自签可继续；两者 401→200
 fail2ban   两个 jail active；错误 Basic Auth 5 次后 nftables drop 8443
-FastNet    127.0.0.1:3200 监听；Tailscale https://saldm.dynv6.net:8443/webui/ 200；公网 /webui/ 403；8444/3200 不对公网
+FastNet    127.0.0.1:3200 监听；Tailscale https://<ddns-primary>:8443/webui/ 200；公网 /webui/ 403；8444/3200 不对公网
 ```
 
 ## 7. 需要确认

@@ -236,7 +236,7 @@ USB 控制器   usb@11200000（xhci-mtk）
   - 删除 `mwan3-pre`、`89-mwan3-pre-enable`、`99-wanb-mwan3-route`。
   - `update.sh` 不再更新 mwan3 源。
   - 保留 `target_fixes.sh` 的 mwan3 补丁作为未来 USB PoE 备用（不构建 mwan3 时无影响）。
-- **真机**：已确认单 WAN，`pppoe-wan` 1.83.96.34，只有一条默认路由；mwan3 包/规则/表均无；备份 `/root/singlewan-20261205-152522`。
+- **真机**：已确认单 WAN，`pppoe-wan` <wan-ipv4>，只有一条默认路由；mwan3 包/规则/表均无；备份 `/root/singlewan-20261205-152522`。
 
 ---
 
@@ -416,7 +416,7 @@ USB 控制器   usb@11200000（xhci-mtk）
   - `nginx-ssl` 监听 8443，反代 `127.0.0.1:80` uhttpd/LuCI；
   - dynv6：ACME DNS-01，Let's Encrypt RSA 证书（`YR2 ← Root YR ← ISRG Root X1`），自动续期；
   - f3322：家宽 80/443 被封、3322 无 CNAME/TXT/AAAA，使用 10 年自签证书；
-  - Basic Auth 用户 `saldm-OWRT`，密码在 `/root/luci-public-password.txt`；
+  - Basic Auth 用户 `<basic-auth-user>`，密码在 `/root/luci-public-password.txt`；
   - fail2ban 两个 jail（Basic Auth 401、LuCI 登录 403），nftables 只 drop 8443。
 - **文件**：`docs/PUBLIC_LUCI_20261209.md`、`wrt_core/files/S20P-WIFI-YES/etc/nginx/**`、`etc/fail2ban/**`、`usr/bin/luci-public-cert`、`usr/bin/luci-f3322-cert`、`usr/bin/luci-public-passwd`、`etc/uci-defaults/95-luci-public`。
 - **验证**：dynv6 证书链校验 0；f3322 自签 SAN 正确；两域名 401/200；LuCI 登录 302→200；fail2ban-regex 匹配；fw4 reload 后封禁保留。

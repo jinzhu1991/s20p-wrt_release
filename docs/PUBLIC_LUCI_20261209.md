@@ -5,19 +5,19 @@
 - 公网只开 **8443/tcp**，LuCI 必须 HTTPS + Basic Auth + fail2ban。
 - LAN/Tailscale 访问保持原样；SSH 不对公网开放。
 - 双域名双保险：
-  - `saldm.dynv6.net`：Let's Encrypt，自动续期。
-  - `saldm.f3322.net`：自签证书（家宽 80/443 被封，3322 只支持 A 记录，拿不到公共证书）。
+  - `<ddns-primary>`：Let's Encrypt，自动续期。
+  - `<ddns-backup>`：自签证书（家宽 80/443 被封，3322 只支持 A 记录，拿不到公共证书）。
 
 ## 最终架构
 
 ```text
 Internet
   └─ 8443/TCP nginx
-       ├─ SNI saldm.dynv6.net → Let's Encrypt RSA
+       ├─ SNI <ddns-primary> → Let's Encrypt RSA
        │    (YR2 ← Root YR ← ISRG Root X1)
-       ├─ SNI saldm.f3322.net → 自签证书
-       │    (CN/SAN=saldm.f3322.net, 2036 到期, 不发 HSTS)
-       ├─ Basic Auth (saldm-OWRT)
+       ├─ SNI <ddns-backup> → 自签证书
+       │    (CN/SAN=<ddns-backup>, 2036 到期, 不发 HSTS)
+       ├─ Basic Auth (<basic-auth-user>)
        ├─ fail2ban：401 / LuCI 403 → nftables drop 8443
        └─ proxy → 127.0.0.1:80 uhttpd/LuCI
 ```
@@ -31,7 +31,7 @@ Internet
 
 ### dynv6（干净 HTTPS / 自动续期）
 
-- 域名：`saldm.dynv6.net`
+- 域名：`<ddns-primary>`
 - 校验：DNS-01，复用 `/etc/config/ddns` 里的 dynv6 token。
 - 证书：Let's Encrypt，当前 **RSA 2048**，链 `YR2 ← Root YR ← ISRG Root X1`。
 - 续期：
@@ -43,16 +43,16 @@ Internet
 
 ### f3322（国内主入口 / 自签）
 
-- 域名：`saldm.f3322.net`
+- 域名：`<ddns-backup>`
 - 3322 面板只有 A 记录、泛域名、MX；没有 CNAME/TXT/AAAA。
 - 家宽 80/443 均被封，HTTP-01 和 TLS-ALPN-01 都超时，无法签公共证书。
-- 证书：自签 RSA 2048，`CN/SAN=saldm.f3322.net`，10 年（到 2036-12-06）。
+- 证书：自签 RSA 2048，`CN/SAN=<ddns-backup>`，10 年（到 2036-12-06）。
 - **不发 HSTS**：否则浏览器记住 HSTS 后无法再点击“继续访问”跳过自签警告。
 - 浏览器首次访问需要“高级 → 继续访问”；之后输入 Basic Auth 和 LuCI 登录。
 
 ## Basic Auth
 
-- 用户名：`saldm-OWRT`
+- 用户名：`<basic-auth-user>`
 - 密码：24 位随机强密码，保存在设备 `/root/luci-public-password.txt`（600）；本次已在对话中交付。
 - 重置：`luci-public-passwd`，会生成新密码并写回 `/root/luci-public-password.txt`。
 - htpasswd：`/etc/nginx/luci.htpasswd`（600）。
@@ -118,8 +118,8 @@ Internet
 
 ## 验证（2026-12-09 真机）
 
-- dynv6：无认证 401、Basic Auth 200；`openssl s_client -verify_return_error` → `Verify return code: 0 (ok)`；证书 `CN=saldm.dynv6.net`，issuer `YR2`。
-- f3322：`curl -k` 无认证 401、Basic Auth 200；证书 `CN=saldm.f3322.net` 自签，SAN 正确，2036 到期。
+- dynv6：无认证 401、Basic Auth 200；`openssl s_client -verify_return_error` → `Verify return code: 0 (ok)`；证书 `CN=<ddns-primary>`，issuer `YR2`。
+- f3322：`curl -k` 无认证 401、Basic Auth 200；证书 `CN=<ddns-backup>` 自签，SAN 正确，2036 到期。
 - f3322 LuCI 登录：302 → `Secure` cookie → `/cgi-bin/luci/` 200。
 - HSTS：dynv6 有；f3322 无。
 - fail2ban-regex：f3322 的 401 行和 LuCI 403 行均匹配；jails 2 个 active。
