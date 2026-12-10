@@ -7,7 +7,7 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)      # wrt_core
 REPO=$(cd "$ROOT/.." && pwd)                 # repo root
 DEV=${1:-S20P-WIFI-YES}
-VER=${S20P_VERSION:-v1.1.2}
+VER=${S20P_VERSION:-v1.1.3}
 DATE=${S20P_BUILD_DATE:-$(date '+%Y-%m-%d %H:%M:%S %Z')}
 DAY=${S20P_BUILD_DAY:-$(date '+%Y%m%d')}
 COMMIT=${S20P_GIT_COMMIT:-$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)}
