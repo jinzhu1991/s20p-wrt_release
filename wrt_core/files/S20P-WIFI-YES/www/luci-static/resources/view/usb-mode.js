@@ -7,7 +7,10 @@
 
 return view.extend({
 	load: function() {
-		return uci.load('usb_mode');
+		var self = this;
+		return uci.load('usb_mode').then(function() {
+			self._prevMode = uci.get('usb_mode', 'main', 'mode') || 'usb3';
+		});
 	},
 
 	render: function(data) {
@@ -64,13 +67,38 @@ return view.extend({
 	},
 
 	handleSaveApply: function(ev, mode) {
+		var self = this;
 		return this.super('handleSaveApply', [ev, mode]).then(function() {
+			// The form save above already persisted the new mode to UCI.
+			// usb-mode apply reads UCI as the requested mode; if the
+			// hardware switch then fails (busy disk, maintenance lock),
+			// UCI and hardware diverge. Treat non-zero exit as failure
+			// and roll UCI back so config always matches reality.
 			return fs.exec('/usr/bin/usb-mode', [ 'apply' ]);
 		}).then(function(res) {
-			var out = (res && res.stdout) ? res.stdout.trim() : '';
+			if (!res || res.code !== 0) {
+				throw new Error(((res && (res.stderr || res.stdout)) || '').trim() || 'apply failed');
+			}
+			var out = res.stdout ? res.stdout.trim() : '';
 			ui.addNotification(null, E('p', {}, _('USB 模式已应用') + (out ? '：' + out : '')), 'info');
+			fs.exec('/usr/bin/usb-mode', ['status']).then(function(sres) {
+				var el = document.getElementById('usb-mode-status');
+				if (el && sres && sres.stdout) el.textContent = sres.stdout.trim();
+			}).catch(function() {});
 		}).catch(function(err) {
-			ui.addNotification(null, E('p', {}, _('USB 模式切换失败：') + err), 'error');
+			var prev = self._prevMode || 'usb3';
+			uci.set('usb_mode', 'main', 'mode', prev);
+			return uci.save().then(function() {
+				return uci.apply();
+			}).then(function() {
+				ui.addNotification(null, E('p', {}, _('USB 模式切换失败，已回滚配置：') + err), 'error');
+				fs.exec('/usr/bin/usb-mode', ['status']).then(function(sres) {
+					var el = document.getElementById('usb-mode-status');
+					if (el && sres && sres.stdout) el.textContent = sres.stdout.trim();
+				}).catch(function() {});
+			}).catch(function() {
+				ui.addNotification(null, E('p', {}, _('USB 模式切换失败：') + err), 'error');
+			});
 		});
 	}
 });
