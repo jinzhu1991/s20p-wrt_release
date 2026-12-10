@@ -229,6 +229,53 @@ function index()
 	entry({"admin", "services", "reachability", "card", "refresh"}, call("refresh"), nil).leaf = true
 end
 
+-- Live connection statistics from conntrack, computed per summary request.
+-- The card polls every 5s; parsing nf_conntrack (capped) is cheap compared
+-- to a probe round. Counts original-direction destinations for the top list.
+local function conn_stats()
+	local stats = { total = 0, tcp = 0, udp = 0, established = 0, top = {} }
+	local handle = io.open("/proc/net/nf_conntrack", "r")
+	if not handle then
+		return stats
+	end
+	local dst_counts = {}
+	local lines = 0
+	for line in handle:lines() do
+		lines = lines + 1
+		if lines > 200000 then break end
+		stats.total = stats.total + 1
+		if line:find(" tcp ", 1, true) then
+			stats.tcp = stats.tcp + 1
+		elseif line:find(" udp ", 1, true) then
+			stats.udp = stats.udp + 1
+		end
+		if line:find("ESTABLISHED", 1, true) then
+			stats.established = stats.established + 1
+		end
+		local dst = line:match("dst=([0-9a-fA-F%.:]+)")
+		-- Loopback destinations dominate the raw counts and say nothing
+		-- about the network; keep them in totals but out of the top list.
+		if dst and dst ~= "127.0.0.1" and dst ~= "::1"
+			and not dst:match("^0*:0*:0*:0*:0*:0*:0*:0*1$") then
+			dst_counts[dst] = (dst_counts[dst] or 0) + 1
+		end
+	end
+	handle:close()
+
+	local ranked = {}
+	for ip, count in pairs(dst_counts) do
+		ranked[#ranked + 1] = { ip = ip, count = count }
+	end
+	table.sort(ranked, function(a, b)
+		if a.count ~= b.count then return a.count > b.count end
+		return a.ip < b.ip
+	end)
+	for i = 1, math.min(#ranked, 8) do
+		stats.top[#stats.top + 1] = ranked[i]
+	end
+	return stats
+end
+
 function summary()
 	local raw = nil
 	local handle = io.open(CACHE, "r")
@@ -249,12 +296,20 @@ function summary()
 		trigger()
 	end
 
-	luci.http.prepare_content("application/json")
+	local payload = nil
 	if raw and not stale_generation then
-		luci.http.write(raw)
-	else
-		luci.http.write_json({ checkedAt = 0, interval = current_interval, sites = {} })
+		local ok, decoded = pcall(require("luci.jsonc").parse, raw)
+		if ok and type(decoded) == "table" then
+			payload = decoded
+		end
 	end
+	if not payload then
+		payload = { checkedAt = 0, interval = current_interval, sites = {} }
+	end
+	payload.connections = conn_stats()
+
+	luci.http.prepare_content("application/json")
+	luci.http.write_json(payload)
 end
 
 function sites()

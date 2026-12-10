@@ -4,8 +4,8 @@
 	"title": "网络可达性",
 	"glyph": "activity",
 	"abi": "quickstart-card-v1",
-	"version": "1.5.0",
-	"entry": "/luci-static/reachability/quickstart/card.2b7d9e64.js",
+	"version": "1.6.0",
+	"entry": "/luci-static/reachability/quickstart/card.9d4e2b71.js",
 	"apiBase": "/cgi-bin/luci/admin/services/reachability/card",
 	"forms": {
 		"standard": {
