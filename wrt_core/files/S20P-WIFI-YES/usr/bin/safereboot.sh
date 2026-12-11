@@ -9,6 +9,15 @@ log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 log "SAFE REBOOT begin: sync + stop writers + umount"
 /usr/bin/notify.sh INFO REBOOT "路由器开始安全重启（每日计划任务）"
 
+# Emergency escape hatch: `safereboot.sh -force` skips writer stops and
+# the umount verification, syncs and reboots immediately. For cases where
+# the safe path itself is the problem (e.g. USB stuck busy forever).
+if [ "$1" = "-force" ] || [ "$1" = "--force" ]; then
+    log "SAFE REBOOT -force: calling reboot directly"
+    sync
+    exec /sbin/reboot
+fi
+
 # 0) 如果备份/恢复/USB 维护正在跑，最多等 10 分钟；仍占用则放弃重启。
 if ! maintenance_wait; then
     log "maintenance still running after 10 minutes; aborting reboot"

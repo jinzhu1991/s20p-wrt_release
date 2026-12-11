@@ -421,6 +421,37 @@ print('Patched mini-diskmanager smartctl -d sat')
 PY
     fi
 
+    # S20P: LuCI reboot button goes through safereboot.sh (stop writers,
+    # cleanly unmount USB) instead of the plain ubus system reboot. The
+    # patched handler shows the waiting modal first (the exec drops the
+    # connection when the device actually reboots) and only reports an
+    # error if safereboot exits non-zero without rebooting (e.g. abort).
+    local rb_js="$BUILD_DIR/feeds/luci/modules/luci-mod-system/htdocs/luci-static/resources/view/system/reboot.js"
+    if [ -f "$rb_js" ] && ! grep -q 'safereboot\.sh' "$rb_js"; then
+        if ! python3 - "$rb_js" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if "'require fs';" not in s:
+    s = s.replace("'require rpc';", "'require rpc';'require fs';", 1)
+start = s.find('handleReboot:function')
+end = s.find(',handleSaveApply', start)
+assert start != -1 and end != -1, 'handleReboot not found'
+new = ("handleReboot:function(ev){"
+  "L.ui.showModal(_('Rebooting…'),[E('p',{'class':'spinning'},_('Waiting for device...'))]);"
+  "window.setTimeout(function(){L.ui.showModal(_('Rebooting…'),[E('p',{'class':'spinning alert-message warning'},_('Device unreachable! Still waiting for device...'))]);},150000);"
+  "L.ui.awaitReconnect();"
+  "return fs.exec('/usr/bin/safereboot.sh',[]).then(function(res){if(res&&res.code===0){return;}L.ui.hideModal();L.ui.addNotification(null,E('p',_('The reboot command failed with code %d').format(res?res.code:-1)));}).catch(function(e){});"
+  "}")
+s = s[:start] + new + s[end:]
+open(p, 'w', encoding='utf-8').write(s)
+print('Patched LuCI reboot button -> safereboot.sh')
+PY
+        then
+            echo "WARNING: LuCI reboot-button patch failed - rebase needed" >&2
+        fi
+    fi
+
     # argon base font is 0.975rem (15.6px vs bootstrap 13px); use 0.875rem
     # (14px). The sidenav brand title (1.8rem) overflows its column; use
     # 1.4rem. Match bare values: upstream ships both minified and formatted
