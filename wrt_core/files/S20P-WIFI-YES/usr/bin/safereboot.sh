@@ -21,7 +21,9 @@ trap 'exit 1' HUP INT TERM PIPE
 sync; sync
 
 # 2) 停掉会持续写盘的服务，避免 umount 时 busy
-for svc in openclash aria2 samba4 dockerd ysp-live; do
+# log must stop last: its follower (logread -f) holds /mnt/sd/logs/syslog.log
+# open forever, and miniupnpd may hold media files on /mnt/sd.
+for svc in openclash aria2 samba4 dockerd ysp-live miniupnpd log; do
     [ -x "/etc/init.d/$svc" ] && /etc/init.d/"$svc" stop >/dev/null 2>&1
 done
 sleep 2
@@ -38,7 +40,7 @@ for mnt in /mnt/sd /mnt/sda1; do
     fi
 done
 if [ "$umount_failed" -ne 0 ]; then
-    for svc in openclash aria2 samba4 dockerd ysp-live; do
+    for svc in log miniupnpd openclash aria2 samba4 dockerd ysp-live; do
         [ -x "/etc/init.d/$svc" ] && /etc/init.d/"$svc" start >/dev/null 2>&1
     done
     log "SAFE REBOOT aborted: external storage is still busy"

@@ -11,5 +11,19 @@ add_line '*/5 * * * * /usr/bin/service-watchdog.sh # s20p-service-watchdog'
 add_line '*/15 * * * * /usr/bin/ddns-health.sh # s20p-ddns-health'
 add_line '*/10 * * * * /usr/bin/openclash-guard.sh # s20p-openclash-guard'
 
+# Migrate legacy plain-reboot autoreboot entry (preserved crontab on
+# upgraded devices) to the safe-reboot script. The luci-app-autoreboot
+# service re-syncs its plain-reboot cron line at every boot while its
+# schedule is enabled, so disable that schedule first. Idempotent; also
+# runs on sysupgrade because this file ships in every rootfs.
+if uci -q get autoreboot.@schedule[0].enabled >/dev/null 2>&1; then
+	uci set autoreboot.@schedule[0].enabled='0'
+	uci commit autoreboot
+	/etc/init.d/autoreboot stop >/dev/null 2>&1 || true
+	/etc/init.d/autoreboot disable >/dev/null 2>&1 || true
+fi
+sed -i '\|#autoreboot_cfg|d' "$CRON" 2>/dev/null || true
+add_line '12 3 * * * sleep 5 && /usr/bin/safereboot.sh #safereboot-daily'
+
 /etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1
 exit 0
