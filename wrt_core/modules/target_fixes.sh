@@ -429,21 +429,36 @@ PY
     local rb_js="$BUILD_DIR/feeds/luci/modules/luci-mod-system/htdocs/luci-static/resources/view/system/reboot.js"
     if [ -f "$rb_js" ] && ! grep -q 'safereboot\.sh' "$rb_js"; then
         if ! python3 - "$rb_js" <<'PY'
-import sys
+import re, sys
 p = sys.argv[1]
 s = open(p, encoding='utf-8').read()
 if "'require fs';" not in s:
+    assert "'require rpc';" in s
     s = s.replace("'require rpc';", "'require rpc';'require fs';", 1)
-start = s.find('handleReboot:function')
-end = s.find(',handleSaveApply', start)
-assert start != -1 and end != -1, 'handleReboot not found'
+# Source file is unminified (handleReboot: function(ev) { ... }) while the
+# built file is minified (handleReboot:function(ev){...}); match either by
+# regex and replace up to the matching closing brace.
+m = re.search(r"handleReboot\s*:\s*function\s*\(ev\)\s*\{", s)
+assert m, 'handleReboot not found'
+i = s.find('{', m.start())
+depth = 0
+end = -1
+for j in range(i, len(s)):
+    if s[j] == '{':
+        depth += 1
+    elif s[j] == '}':
+        depth -= 1
+        if depth == 0:
+            end = j
+            break
+assert end != -1, 'handleReboot closing brace not found'
 new = ("handleReboot:function(ev){"
   "L.ui.showModal(_('Rebooting…'),[E('p',{'class':'spinning'},_('Waiting for device...'))]);"
   "window.setTimeout(function(){L.ui.showModal(_('Rebooting…'),[E('p',{'class':'spinning alert-message warning'},_('Device unreachable! Still waiting for device...'))]);},150000);"
   "L.ui.awaitReconnect();"
   "return fs.exec('/usr/bin/safereboot.sh',[]).then(function(res){if(res&&res.code===0){return;}L.ui.hideModal();L.ui.addNotification(null,E('p',_('The reboot command failed with code %d').format(res?res.code:-1)));}).catch(function(e){});"
   "}")
-s = s[:start] + new + s[end:]
+s = s[:m.start()] + new + s[end + 1:]
 open(p, 'w', encoding='utf-8').write(s)
 print('Patched LuCI reboot button -> safereboot.sh')
 PY
