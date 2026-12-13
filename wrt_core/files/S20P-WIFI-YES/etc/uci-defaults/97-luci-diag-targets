@@ -1,0 +1,13 @@
+#!/bin/sh
+# Network diagnostics default targets. The upstream default
+# (immortalwrt.org) resolves via Clash Fake-IP to a 198.18/15 placeholder
+# address, and ICMP to Fake-IP fails with "Operation not permitted".
+# Use www.baidu.com instead: CN-direct resolution returns real addresses
+# that ping/traceroute can reach.
+[ -f /etc/config/luci ] || exit 0
+uci -q get luci.diag >/dev/null 2>&1 || uci set luci.diag=internal
+uci set luci.diag.dns='www.baidu.com'
+uci set luci.diag.ping='www.baidu.com'
+uci set luci.diag.route='www.baidu.com'
+uci commit luci
+exit 0

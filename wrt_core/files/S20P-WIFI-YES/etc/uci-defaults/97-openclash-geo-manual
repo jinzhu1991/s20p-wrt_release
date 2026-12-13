@@ -1,0 +1,23 @@
+#!/bin/sh
+# Keep OpenClash Geo/ASN/chnroute updates manual: each weekly refresh rewrites
+# tens of MB on the small eMMC overlay. Update from LuCI or:
+#   /usr/share/openclash/openclash_geo.sh geoip
+#   /usr/share/openclash/openclash_geo.sh geosite
+#   /usr/share/openclash/openclash_geo.sh geoasn
+#   /usr/share/openclash/openclash_geo.sh ipdb
+#   /usr/share/openclash/openclash_chnroute.sh
+if uci -q get openclash.config >/dev/null 2>&1; then
+	for opt in geo_auto_update geosite_auto_update geoip_auto_update geoasn_auto_update chnr_auto_update; do
+		uci set "openclash.config.$opt=0"
+	done
+	uci commit openclash
+fi
+sed -i '/#openclash-cron-task/d' /etc/crontabs/root 2>/dev/null || true
+/etc/init.d/cron reload >/dev/null 2>&1 || true
+
+# Re-apply an optional relocated data directory early enough that OpenClash
+# sees the symlinks when it starts.
+if uci -q get openclash_data.main.path >/dev/null 2>&1; then
+	/usr/bin/openclash-data apply >/dev/null 2>&1 || true
+fi
+exit 0

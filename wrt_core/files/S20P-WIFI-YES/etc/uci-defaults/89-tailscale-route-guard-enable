@@ -1,0 +1,4 @@
+#!/bin/sh
+# S20P: enable the Tailscale table 52 route guard (BACKLOG B-005).
+[ -x /etc/init.d/tailscale-route-guard ] && /etc/init.d/tailscale-route-guard enable >/dev/null 2>&1
+exit 0

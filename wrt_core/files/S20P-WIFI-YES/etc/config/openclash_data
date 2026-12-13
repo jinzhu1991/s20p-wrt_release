@@ -1,0 +1,4 @@
+config main 'main'
+	# Optional directory for re-downloadable OpenClash Geo/rule data.
+	# Example: /mnt/sd/openclash-data (USB must be mounted at boot).
+	option path ''

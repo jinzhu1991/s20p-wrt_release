@@ -1,0 +1,2 @@
+config usb_mode 'main'
+	option mode 'usb3'

@@ -1,0 +1,25 @@
+#!/bin/sh
+# S20P: keep QuickStart enabled and the access-control nft include unique.
+# Runs on first boot and on sysupgrade (ships in every rootfs). Idempotent.
+# The patched backend binary ships in the files overlay
+# (/usr/sbin/quickstart, see docs/QUICKSTART_QUOTA_FIX.md); this script only
+# restores service state, it never touches quota/policy state files.
+
+touch /etc/config/quickstart-access.nft 2>/dev/null
+
+[ -x /etc/init.d/quickstart ] && /etc/init.d/quickstart enable >/dev/null 2>&1
+[ -x /etc/init.d/quickstart-netpolicy ] && /etc/init.d/quickstart-netpolicy enable >/dev/null 2>&1
+
+# 96-quickstart-access-include registers the named section on clean
+# installs. Upgraded devices may also carry an anonymous duplicate include
+# for the same path (which would load the file twice); keep only the
+# backend-managed named section.
+[ -f /etc/config/firewall ] || exit 0
+for sec in $(uci show firewall 2>/dev/null | sed -n 's/^firewall\.\([^.=]*\)=include$/\1/p'); do
+	p=$(uci -q get firewall.$sec.path 2>/dev/null)
+	if [ "$p" = '/etc/config/quickstart-access.nft' ] && [ "$sec" != 'quickstart_access_prepend' ]; then
+		uci delete firewall.$sec
+	fi
+done
+uci commit firewall
+exit 0

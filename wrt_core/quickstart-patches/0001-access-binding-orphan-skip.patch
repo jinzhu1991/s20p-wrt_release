@@ -1,0 +1,152 @@
+diff --git a/backend/service/device_access_scope.go b/backend/service/device_access_scope.go
+index 5285b1f..afc838a 100644
+--- a/backend/service/device_access_scope.go
++++ b/backend/service/device_access_scope.go
+@@ -110,6 +110,12 @@ func bindDeviceAccessRules(ctx context.Context, tree uci.Tree) (bool, error) {
+ 				if !legacy && device != "" {
+ 					continue
+ 				} // Keep an isolated orphan; never reassign it.
++				// An unrelated orphan must not poison this batch: skip it
++				// untouched. Only fail when the orphan belongs to a device
++				// this operation targets (its ownership must be proven).
++				if !accessBindingIsTarget(ctx, mac) {
++					continue
++				}
+ 				return false, &PolicyError{Code: "legacy_access_scope_unavailable", Message: "需先确认原局域网上网规则的归属"}
+ 			}
+ 			if selected != nil && selected.NetworkID == scope.NetworkID && selected.Version != scope.Version {
+@@ -118,13 +124,16 @@ func bindDeviceAccessRules(ctx context.Context, tree uci.Tree) (bool, error) {
+ 			scopes[network] = scope
+ 		}
+ 		if scope.State == "down" || scope.ReadOnlyReason != "" {
+-			if !legacy {
++			if !legacy || !accessBindingIsTarget(ctx, mac) {
+ 				continue
+ 			}
+ 			return false, &PolicyError{Code: "access_scope_unavailable", Message: "原局域网暂不可管理，暂不能恢复原上网限制"}
+ 		}
+ 		source, _ := tree.GetLast("firewall", section, "src")
+ 		if legacy && (len(scope.FirewallZones) != 1 || source != "" && !strings.EqualFold(source, scope.FirewallZones[0])) {
++			if !accessBindingIsTarget(ctx, mac) {
++				continue
++			}
+ 			return false, &PolicyError{Code: "legacy_access_scope_unavailable", Message: "原上网规则的区域与主局域网不一致，请先确认规则归属"}
+ 		}
+ 		if accessBindingCurrent(tree, section, scope) {
+@@ -138,6 +147,27 @@ func bindDeviceAccessRules(ctx context.Context, tree uci.Tree) (bool, error) {
+ 	return changed, nil
+ }
+ 
++// accessBindingTargetKey marks the device(s) the current operation acts on.
++// Legacy orphan rules for other devices are skipped untouched so one stale
++// rule cannot roll back unrelated quota/access operations; an orphan owned
++// by a target device still fails until its ownership is proven. Background
++// reconciliation sets no targets, so every orphan is skipped there and
++// retried on the next cycle instead of erroring forever.
++type accessBindingTargetKey struct{}
++
++func withAccessBindingTargets(ctx context.Context, macs ...string) context.Context {
++	targets := make(map[string]bool, len(macs))
++	for _, mac := range macs {
++		targets[normalizeLanSpeedLimitedDeviceMAC(mac)] = true
++	}
++	return context.WithValue(ctx, accessBindingTargetKey{}, targets)
++}
++
++func accessBindingIsTarget(ctx context.Context, mac string) bool {
++	targets, _ := ctx.Value(accessBindingTargetKey{}).(map[string]bool)
++	return targets[normalizeLanSpeedLimitedDeviceMAC(mac)]
++}
++
+ func accessBindingCurrent(tree uci.Tree, section string, scope *models.LANScope) bool {
+ 	if scope == nil || scope.Device == "" || len(scope.FirewallZones) != 1 {
+ 		return false
+diff --git a/backend/service/device_restriction_store.go b/backend/service/device_restriction_store.go
+index 82e4d13..655b773 100644
+--- a/backend/service/device_restriction_store.go
++++ b/backend/service/device_restriction_store.go
+@@ -72,7 +72,7 @@ func writeDeviceAccessPolicyAt(ctx context.Context, configDir, mac string, netwo
+ 	if err := tree.LoadConfig("firewall", true); err != nil {
+ 		return err
+ 	}
+-	if _, err := bindDeviceAccessRules(ctx, tree); err != nil {
++	if _, err := bindDeviceAccessRules(withAccessBindingTargets(ctx, mac), tree); err != nil {
+ 		return err
+ 	}
+ 	if err := mutateDeviceAccessPolicyTree(ctx, tree, mac, networkAccess); err != nil {
+@@ -89,7 +89,13 @@ func writeDeviceAccessPolicyBatchAt(ctx context.Context, configDir string, chang
+ 	if err := tree.LoadConfig("firewall", true); err != nil {
+ 		return err
+ 	}
+-	if _, err := bindDeviceAccessRules(ctx, tree); err != nil {
++	targetMACs := make([]string, 0, len(changes))
++	for _, change := range changes {
++		if change.current != nil {
++			targetMACs = append(targetMACs, change.current.MAC)
++		}
++	}
++	if _, err := bindDeviceAccessRules(withAccessBindingTargets(ctx, targetMACs...), tree); err != nil {
+ 		return err
+ 	}
+ 	for _, change := range changes {
+diff --git a/backend/service/lan_speed_limit_write_store.go b/backend/service/lan_speed_limit_write_store.go
+index 401a289..8e0bc15 100644
+--- a/backend/service/lan_speed_limit_write_store.go
++++ b/backend/service/lan_speed_limit_write_store.go
+@@ -114,7 +114,7 @@ func applyScopedSpeedLimitPlanAt(ctx context.Context, configDir string, plan Spe
+ 		}
+ 	}
+ 	if needFirewall && selectedLANScope(ctx) != nil {
+-		if _, err := bindDeviceAccessRules(ctx, tree); err != nil {
++		if _, err := bindDeviceAccessRules(withAccessBindingTargets(ctx, plan.Input.MAC), tree); err != nil {
+ 			return err
+ 		}
+ 		for _, match := range plan.DeleteSections {
+diff --git a/backend/service/traffic_insights.go b/backend/service/traffic_insights.go
+index 0286c32..1cffffe 100644
+--- a/backend/service/traffic_insights.go
++++ b/backend/service/traffic_insights.go
+@@ -787,8 +787,13 @@ func (module *TrafficInsightsModule) stageQuotaAccessBindings(ctx context.Contex
+ 		return nil
+ 	}
+ 	pending, err := accessBindingsNeedCommit(ctx)
+-	if err == nil {
+-		batch.accessBindingsPending = pending
++	if err != nil {
++		// Binding migration is retried by the background reconciler every
++		// 30s. A failure there (e.g. an unrelated legacy rule whose scope
++		// cannot be resolved) must never roll back an unrelated quota
++		// operation, so degrade to "no pending bindings" here.
++		return nil
+ 	}
+-	return err
++	batch.accessBindingsPending = pending
++	return nil
+ }
+diff --git a/backend/service/device_access_scope_test.go b/backend/service/device_access_scope_test.go
+index b38327a..e824d21 100644
+--- a/backend/service/device_access_scope_test.go
++++ b/backend/service/device_access_scope_test.go
+@@ -92,3 +92,22 @@ func TestMultiLANUnscopedLegacyReadDoesNotConsumeAdditionalRules(t *testing.T) {
+ 		t.Fatalf("additional LAN rule leaked into old default call: access=%v err=%v", access, err)
+ 	}
+ }
++
++// A legacy orphan rule owned by a different device must not roll back an
++// unrelated access write; operating on the orphan's own device still fails
++// until its ownership is proven.
++func TestLegacyOrphanForOtherDeviceDoesNotBlockTargetWrite(t *testing.T) {
++	dir := t.TempDir()
++	configuration := "config zone 'default'\n option name 'lan'\n list network 'lan'\nconfig zone 'external'\n option name 'wan'\n list network 'wan'\nconfig rule 'orphan'\n option name 'BL_orphan'\n option src 'wan'\n option dest 'wan'\n option src_mac '02:00:00:00:00:66'\n option target 'REJECT'\n"
++	if err := os.WriteFile(filepath.Join(dir, "firewall"), []byte(configuration), 0600); err != nil {
++		t.Fatal(err)
++	}
++	lan := &models.LANScope{NetworkID: "lan", Device: "br-lan", FirewallZones: []string{"lan"}, State: "up"}
++	ctx := withLANScope(context.Background(), lan)
++	if err := writeDeviceAccessPolicyAt(ctx, dir, "02:00:00:00:00:55", false); err != nil {
++		t.Fatalf("unrelated orphan blocked target write: %v", err)
++	}
++	if err := writeDeviceAccessPolicyAt(ctx, dir, "02:00:00:00:00:66", false); err == nil {
++		t.Fatal("orphan accepted for its own device without proven ownership")
++	}
++}

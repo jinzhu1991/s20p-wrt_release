@@ -1,0 +1,4 @@
+#!/bin/sh
+# S20P: enable the IPTV private-data migration service on first boot.
+[ -x /etc/init.d/iptv-private ] && /etc/init.d/iptv-private enable >/dev/null 2>&1
+exit 0

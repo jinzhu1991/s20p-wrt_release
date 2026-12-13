@@ -1,0 +1,17 @@
+{
+	"luci-app-usb-mode": {
+		"description": "USB speed mode control",
+		"read": {
+			"uci": [ "usb_mode" ],
+			"file": {
+				"/usr/bin/usb-mode": [ "exec" ]
+			}
+		},
+		"write": {
+			"uci": [ "usb_mode" ],
+			"file": {
+				"/usr/bin/usb-mode": [ "exec" ]
+			}
+		}
+	}
+}

@@ -1,0 +1,117 @@
+server_tokens off;
+error_log /var/log/nginx/luci-error.log warn;
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_prefer_server_ciphers off;
+
+add_header X-Content-Type-Options "nosniff" always;
+add_header X-Frame-Options "SAMEORIGIN" always;
+add_header Referrer-Policy "same-origin" always;
+
+# "off" realm (LAN/Tailscale/loopback sources, see 00-http.conf geo) disables
+# Basic Auth there; public clients keep it.
+auth_basic $luci_auth_realm;
+auth_basic_user_file /etc/nginx/luci.htpasswd;
+
+# FastNet Web UI/API, same-origin through the LuCI HTTPS port.
+# Public LuCI users who have logged in may use FastNet; unauthenticated
+# clients are still stopped by auth_basic (realm "LuCI Public") above.
+location ~ ^/(webui/|api/|ping$|upload$) {
+    # No allow/deny: auth_basic is the gate; any authenticated LuCI session
+    # (including from the WAN) may reach FastNet. The backend binds only to
+    # 127.0.0.1:3200, so there is no direct port exposure either way.
+
+    # No X-Frame-Options on FastNet paths: the LAN HTTP page embeds this
+    # HTTPS UI cross-origin (different scheme/port), and SAMEORIGIN would
+    # block it. Defining any add_header here stops server-level inheritance.
+    add_header X-Content-Type-Options "nosniff" always;
+
+    proxy_pass http://127.0.0.1:3200;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header Authorization "";
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+    client_max_body_size 0;
+    proxy_hide_header X-Frame-Options;
+    proxy_hide_header Content-Security-Policy;
+    access_log off;
+}
+
+# FastNet LuCI endpoints (card/embed/browser-origin): authenticated users
+# only, gated by auth_basic above. Public LuCI stays usable.
+location ~ ^/cgi-bin/luci/admin/services/fastnet/(card/|embed|browser-origin) {
+    # No allow/deny: auth_basic is the gate.
+
+    proxy_pass http://127.0.0.1:80;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Authorization "";
+    proxy_cookie_flags ~ secure;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+}
+
+location /apps/fastnet/ {
+    # No allow/deny: auth_basic is the gate.
+    add_header X-Content-Type-Options "nosniff" always;
+
+    proxy_pass http://127.0.0.1:3200/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header Authorization "";
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+    client_max_body_size 0;
+    proxy_hide_header X-Frame-Options;
+    proxy_hide_header Content-Security-Policy;
+    access_log off;
+}
+
+# ttyd terminal: WebSocket proxy through HTTPS so the LuCI ttyd page
+# (iframe to http://host:7681) works over HTTPS 8443 without mixed-content
+# blocking and without opening 7681 on the WAN. Accessible to any
+# authenticated LuCI session (auth_basic is the gate).
+location /ttyd/ {
+    proxy_pass http://127.0.0.1:7681/;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+    access_log off;
+}
+
+location / {
+    proxy_pass http://127.0.0.1:80;
+    proxy_http_version 1.1;
+    # Keep the external port so FastNet's Origin check sees https://host:8443.
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Authorization "";
+    proxy_cookie_flags ~ secure;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+}

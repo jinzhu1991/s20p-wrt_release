@@ -1,0 +1,17 @@
+#!/bin/sh
+# S20P stability: MTK hardware flow offload intermittently returns
+# ENETUNREACH/rt_offload_failed on the PPPoE IPTV route (operator IPTV route).
+# A/B on the real router: offload ON -> 10/10 upstream connects failed;
+# offload OFF -> 20/20 succeeded and all replay probes passed.
+# Enforce on fresh installs and upgrades; do not preserve the broken default.
+[ -f /etc/config/firewall ] || exit 0
+changed=0
+[ "$(uci -q get firewall.@defaults[0].flow_offloading)" = '0' ] || changed=1
+[ "$(uci -q get firewall.@defaults[0].flow_offloading_hw)" = '0' ] || changed=1
+uci -q set firewall.@defaults[0].flow_offloading='0'
+uci -q set firewall.@defaults[0].flow_offloading_hw='0'
+uci -q commit firewall
+if [ "$changed" = '1' ] && [ -x /etc/init.d/firewall ]; then
+	/etc/init.d/firewall reload >/dev/null 2>&1
+fi
+exit 0

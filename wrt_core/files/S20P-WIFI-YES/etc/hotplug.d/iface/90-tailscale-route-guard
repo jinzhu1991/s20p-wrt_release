@@ -1,0 +1,12 @@
+#!/bin/sh
+# S20P: repair Tailscale table 52 immediately when tailscale0 comes up.
+[ "$ACTION" = "ifup" ] || exit 0
+case "$INTERFACE:$DEVICE" in
+	*tailscale*) ;;
+	*) exit 0 ;;
+esac
+# Clear a stale Peer Relay preference left by an older configuration.
+if [ "$(uci -q get tailscale.settings.enable_relay)" = "0" ]; then
+	tailscale set --relay-server-port="" >/dev/null 2>&1
+fi
+[ -x /usr/sbin/tailscale-route-guard ] && /usr/sbin/tailscale-route-guard --once

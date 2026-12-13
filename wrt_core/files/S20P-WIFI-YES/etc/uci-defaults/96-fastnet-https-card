@@ -1,0 +1,36 @@
+#!/bin/sh
+# FastNet QuickStart card: accept the same-origin HTTPS URL through 8443,
+# and bust the old card/chunk cache (including the old 8444 version).
+for f in /www/luci-static/fastnet/quickstart/*.js; do
+	[ -f "$f" ] || continue
+	grep -q 'invalid_direct_target' "$f" || continue
+
+	if ! grep -q 'embed?format=json&proto=' "$f"; then
+		sed -i 's|embed[?]format=json&theme=|embed?format=json\&proto=" + (location.protocol === "https:" ? "https" : "http") + "\&theme=|' "$f"
+		logger -t fastnet-card "Patched HTTPS launch request in $f"
+	fi
+
+	if ! grep -q 't.protocol !== "https:"' "$f"; then
+		sed -i 's/t\.protocol !== "http:"/(t.protocol !== "http:" \&\& t.protocol !== "https:")/' "$f"
+		sed -i 's/mixedContent: d\.protocol === "https:"/mixedContent: d.protocol === "https:" \&\& t.protocol === "http:"/' "$f"
+		logger -t fastnet-card "Patched HTTPS embed support in $f"
+	fi
+done
+
+for f in /www/luci-static/fastnet/quickstart/card.*.js; do
+	[ -f "$f" ] || continue
+	grep -q 'v=fastnet-8443b' "$f" && continue
+	sed -i 's|\./chunk\.\([a-z0-9]*\)\.js[^"]*|./chunk.\1.js?v=fastnet-8443b|g' "$f"
+	logger -t fastnet-card "Busted chunk cache in $f"
+done
+
+# NOTE: manifest entry must stay a plain path without a query string and the
+# version must be plain X.Y.Z, otherwise quickstartd rejects the card as
+# invalid_manifest and the tile shows "plugin not installed". Cache busting
+# is done via the chunk query above and the hashed card filename instead.
+for MANIFEST in /usr/share/fastnet/quickstart/fastnet.json /usr/share/quickstart/cards.d/fastnet.json; do
+	[ -f "$MANIFEST" ] || continue
+	sed -i 's|\(/luci-static/fastnet/quickstart/card\.[a-z0-9]*\.js\)?[^"]*"|\1"|' "$MANIFEST"
+done
+
+exit 0

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Pre-register the QuickStart access-control nft include so "pause network"
+# works on a clean install before QuickStart has written it dynamically.
+[ -f /etc/config/firewall ] || exit 0
+
+# The nft file must exist even when empty, otherwise fw4 warns about an
+# unreachable include path on every reload.
+touch /etc/config/quickstart-access.nft 2>/dev/null
+
+if uci -q get firewall.quickstart_access_prepend >/dev/null 2>&1; then
+	exit 0
+fi
+
+uci set firewall.quickstart_access_prepend=include
+uci set firewall.quickstart_access_prepend.type='nftables'
+uci set firewall.quickstart_access_prepend.path='/etc/config/quickstart-access.nft'
+uci set firewall.quickstart_access_prepend.position='chain-prepend'
+uci set firewall.quickstart_access_prepend.chain='forward'
+uci commit firewall
+exit 0

@@ -1,0 +1,4 @@
+#!/bin/sh
+# S20P: enable ysp-live only when its /opt payload exists.
+[ -x /etc/init.d/ysp-live ] && /etc/init.d/ysp-live enable >/dev/null 2>&1
+exit 0

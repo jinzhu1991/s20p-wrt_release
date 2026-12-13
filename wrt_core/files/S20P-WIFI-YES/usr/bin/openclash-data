@@ -1,0 +1,110 @@
+#!/bin/sh
+# Move re-downloadable OpenClash Geo/rule data to a chosen directory and keep
+# /etc/openclash entries as symlinks. OpenClash hardcodes /etc/openclash, so
+# symlinks are the only way to place this data on another filesystem.
+#
+# Usage:
+#   openclash-data status
+#   openclash-data set /mnt/sd/openclash-data   # must be a mounted directory
+#   openclash-data apply                       # re-apply configured path (boot)
+#   openclash-data revert                      # move data back to /etc/openclash
+
+CONF=openclash_data
+SRC="${OPENCLASH_DATA_SRC:-/etc/openclash}"
+DATA="GeoIP.dat GeoSite.dat ASN.mmdb Country.mmdb china_ip_route.ipset china_ip6_route.ipset rule_provider"
+
+log() { logger -t openclash-data "$*" 2>/dev/null || true; }
+
+configured_path() {
+	uci -q get "$CONF.main.path" 2>/dev/null
+}
+
+valid_dir() {
+	case "$1" in
+		/*) ;;
+		*) echo "path must be absolute" >&2; return 1 ;;
+	esac
+	case "$1" in
+		*..*|*//*|*[!A-Za-z0-9._/-]*) echo "invalid path" >&2; return 1 ;;
+	esac
+	mountpoint -q "$1" || { echo "$1 is not a mountpoint" >&2; return 1; }
+}
+
+ensure_link() {
+	local name="$1" target="$2"
+	local src="$SRC/$name"
+	[ -L "$src" ] && [ "$(readlink "$src")" = "$target" ] && return 0
+	if [ -e "$src" ] && [ ! -L "$src" ]; then
+		if [ -e "$target" ]; then
+			rm -rf "$src"
+		else
+			mv -f "$src" "$target" || return 1
+		fi
+	fi
+	[ -e "$target" ] || return 0
+	rm -f "$src"
+	ln -s "$target" "$src" || return 1
+}
+
+apply_path() {
+	local dir="$1" name
+	valid_dir "$dir" || return 1
+	mkdir -p "$dir" || return 1
+	for name in $DATA; do
+		ensure_link "$name" "$dir/$name" || { log "failed to link $name"; return 1; }
+	done
+	log "applied data directory $dir"
+	return 0
+}
+
+status() {
+	local dir name
+	dir=$(configured_path)
+	echo "configured=${dir:-none}"
+	for name in $DATA; do
+		if [ -L "$SRC/$name" ]; then
+			echo "$name -> $(readlink "$SRC/$name")"
+		elif [ -e "$SRC/$name" ]; then
+			echo "$name local"
+		else
+			echo "$name missing"
+		fi
+	done
+}
+
+revert() {
+	local name src target
+	for name in $DATA; do
+		src="$SRC/$name"
+		[ -L "$src" ] || continue
+		target=$(readlink "$src")
+		rm -f "$src"
+		[ -e "$target" ] && mv -f "$target" "$src" || true
+	done
+	uci -q set "$CONF.main.path=''"
+	uci -q commit "$CONF"
+	log "reverted data to /etc/openclash"
+}
+
+case "$1" in
+	status) status ;;
+	set)
+		[ -n "$2" ] || { echo "usage: $0 set <mounted-dir>" >&2; exit 1; }
+		apply_path "$2" || exit 1
+		uci -q set "$CONF.main.path=$2"
+		uci -q commit "$CONF"
+		status
+		;;
+	apply)
+		dir=$(configured_path)
+		[ -n "$dir" ] || exit 0
+		if mountpoint -q "$dir" 2>/dev/null; then
+			apply_path "$dir" || exit 1
+		else
+			log "configured directory $dir is not mounted; keeping current files"
+		fi
+		;;
+	revert) revert ;;
+	*) echo "usage: $0 {status|set <mounted-dir>|apply|revert}" >&2; exit 1 ;;
+esac
+exit 0

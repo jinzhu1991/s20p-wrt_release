@@ -1,0 +1,16 @@
+#!/bin/sh
+# smartdns ships without upstream servers in this image; add two sane
+# defaults only when the user has not configured any.
+[ -f /etc/config/smartdns ] || exit 0
+if ! uci -q show smartdns 2>/dev/null | grep -q "=server$"; then
+	uci -q add smartdns server >/dev/null
+	uci -q set smartdns.@server[-1].enabled='1'
+	uci -q set smartdns.@server[-1].type='udp'
+	uci -q set smartdns.@server[-1].ip='223.5.5.5'
+	uci -q add smartdns server >/dev/null
+	uci -q set smartdns.@server[-1].enabled='1'
+	uci -q set smartdns.@server[-1].type='udp'
+	uci -q set smartdns.@server[-1].ip='119.29.29.29'
+	uci -q commit smartdns
+fi
+exit 0

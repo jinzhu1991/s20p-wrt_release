@@ -1,0 +1,36 @@
+# S20P 定时备份默认模板（UCI 注释仅作说明，不影响解析）
+#
+# 周期：daily / weekly / monthly / custom；默认每天 04:00，避开 03:12 safereboot。
+# 备份运行时会创建 /var/run/router-backup.lock，safereboot 检测到锁会等待/放弃重启。
+# 内容：include_config=系统配置；include_docker=Docker 卷/配置（排除镜像层）；
+#       include_opt=/opt（自动排除 Docker）；include_iptv=/opt/share/iptv；
+#       include_paths=额外绝对路径（空格分隔）。
+# 位置：target 留空自动选第一个已挂载的 /mnt/*；subdir 为子目录；keep=保留份数。
+# 排除：exclude 每行一个相对 / 的路径/通配符。
+config backup 'main'
+	option enabled '0'
+	option target ''
+	option subdir 'router-backup'
+	option keep '10'
+	option freq 'daily'
+	option hour '4'
+	option minute '0'
+	option weekday '0'
+	option day '1'
+	option cron ''
+	option include_config '1'
+	option include_docker '0'
+	option include_opt '0'
+	option include_iptv '0'
+	option include_paths ''
+	list exclude 'etc/openclash/GeoSite.dat'
+	list exclude 'etc/openclash/GeoIP.dat'
+	list exclude 'etc/openclash/Country.mmdb'
+	list exclude 'etc/openclash/china_ip_route.ipset'
+	list exclude 'etc/openclash/china_ip6_route.ipset'
+	list exclude 'etc/openclash/rule_provider/*'
+	list exclude 'etc/openclash/geosite/*'
+	list exclude 'etc/openclash/core/*'
+	list exclude 'etc/smartdns/domain-set/*'
+	list exclude 'etc/smartdns/ip-set/*'
+	list exclude 'etc/adguardhome/data/*'

@@ -1,0 +1,365 @@
+name: Release WRT
+run-name: Release - ${{ inputs.model }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        required: true
+        description: Device Model
+        type: choice
+        default: S20P-WIFI-YES
+        options:
+          - S20P-WIFI-YES
+      add_fragments:
+        required: false
+        description: Add config fragments, comma separated
+        default: ""
+      remove_fragments:
+        required: false
+        description: Remove default config fragments, comma separated
+        default: ""
+      upstream_sha:
+        required: false
+        description: Automatic upstream watcher input; leave empty for manual builds
+        default: ""
+      build_fingerprint:
+        required: false
+        description: Automatic upstream watcher input; leave empty for manual builds
+        default: ""
+  workflow_call:
+    inputs:
+      model:
+        required: true
+        type: string
+      add_fragments:
+        required: false
+        type: string
+        default: ""
+      remove_fragments:
+        required: false
+        type: string
+        default: ""
+      upstream_sha:
+        required: false
+        type: string
+        default: ""
+      build_fingerprint:
+        required: false
+        type: string
+        default: ""
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  CCACHE_MAXSIZE: 2G
+  CCACHE_COMPRESS: "true"
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: wrt-${{ inputs.model }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Free Disk Space
+        run: |
+          sudo rm -rf /usr/local/lib/android || true
+          sudo rm -rf /usr/share/dotnet || true
+          sudo rm -rf /opt/ghc || true
+          sudo rm -rf /usr/local/.ghcup || true
+          sudo rm -rf /usr/share/swift || true
+          sudo rm -rf /usr/local/share/powershell || true
+          sudo rm -rf /opt/az || true
+          sudo rm -rf /opt/microsoft || true
+          sudo rm -rf "${AGENT_TOOLSDIRECTORY:-/opt/hostedtoolcache}" || true
+          docker system prune -af --volumes || true
+          sudo -E apt-get autoremove --purge -y || true
+          sudo -E apt-get clean || true
+          df -hT
+
+      - name: Checkout
+        uses: actions/checkout@v7.0.0
+
+      - name: Build System Setup
+        run: sudo bash wrt_core/setup_ci_environment.sh
+
+      - name: Install BQ3588C image build tools
+        if: inputs.model == 'bq3588c_immwrt'
+        run: sudo apt-get install -y e2fsprogs gdisk
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: Set Build Date and Timezone
+        env:
+          RAW_ADD_CONFIG_FRAGMENTS: ${{ inputs.add_fragments }}
+          RAW_REMOVE_CONFIG_FRAGMENTS: ${{ inputs.remove_fragments }}
+        run: |
+          sudo -E timedatectl set-timezone "Asia/Shanghai"
+          export BUILD_DATE=$(TZ=UTC-8 date +"%y.%m.%d_%H.%M.%S")
+          echo "BUILD_DATE=$BUILD_DATE" >> $GITHUB_ENV
+          sanitize_cache_key_part() { printf '%s' "$1" | tr -c 'A-Za-z0-9_.-' '_'; }
+          echo "ADD_CONFIG_FRAGMENTS_KEY=$(sanitize_cache_key_part "$RAW_ADD_CONFIG_FRAGMENTS")" >> $GITHUB_ENV
+          echo "REMOVE_CONFIG_FRAGMENTS_KEY=$(sanitize_cache_key_part "$RAW_REMOVE_CONFIG_FRAGMENTS")" >> $GITHUB_ENV
+          export BUILD_SRC=$(awk -F"=" '/REPO_URL/ {print $NF}' "./wrt_core/compilecfg/${{ inputs.model }}.ini")
+          echo "BUILD_SRC=$BUILD_SRC" >> $GITHUB_ENV
+
+      - name: Pre Clone
+        run: ./wrt_core/pre_clone_action.sh ${{ inputs.model }}
+
+      - name: Cache Dependencies
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ./action_build/.ccache
+            ./action_build/staging_dir/host*
+            ./action_build/staging_dir/tool*
+          key: ${{ matrix.os }}-${{ inputs.model }}-${{ hashFiles('**/repo_flag') }}-${{ env.ADD_CONFIG_FRAGMENTS_KEY }}-${{ env.REMOVE_CONFIG_FRAGMENTS_KEY }}-${{ env.BUILD_DATE }}
+          restore-keys: |
+            ${{ matrix.os }}-${{ inputs.model }}-${{ hashFiles('**/repo_flag') }}-${{ env.ADD_CONFIG_FRAGMENTS_KEY }}-${{ env.REMOVE_CONFIG_FRAGMENTS_KEY }}-
+            ${{ matrix.os }}-${{ inputs.model }}-${{ hashFiles('**/repo_flag') }}-
+
+      - name: Refresh the cache
+        run: |
+          if [ -d "./action_build/staging_dir" ]; then
+            find "./action_build/staging_dir" -type d -name "stamp" -not -path "*target*" | while read -r dir; do
+                find "$dir" -type f -exec touch {} +
+            done
+          fi
+
+      - name: Machine Information (Pre-build)
+        run: |
+          echo "=============== Pre-build Snapshot ==============="
+          echo "Time: $(date '+%F %T %Z')"
+          echo "Runner: ${RUNNER_NAME} (${RUNNER_OS}/${RUNNER_ARCH})"
+          echo "Kernel: $(uname -r)"
+          echo "Uptime: $(uptime -p)"
+          echo "=================================================="
+          echo "[CPU]"
+          lscpu | grep -E "Model name|Architecture|CPU\\(s\\)|Thread\\(s\\) per core|Core\\(s\\) per socket|CPU max MHz"
+          echo "=================================================="
+          echo "[Memory]"
+          free -h
+          echo "=================================================="
+          echo "[Disk]"
+          df -hT
+          echo "--------------------------------------------------"
+          df -hi
+          echo "=================================================="
+          echo "[Workspace]"
+          echo "GITHUB_WORKSPACE=${GITHUB_WORKSPACE}"
+          du -sh "${GITHUB_WORKSPACE}" 2>/dev/null || true
+          du -sh ./action_build/.ccache 2>/dev/null || true
+          du -sh ./action_build/staging_dir 2>/dev/null || true
+          du -sh ./firmware 2>/dev/null || true
+          echo "=================================================="
+
+      - name: Build Firmware
+        env:
+          ADD_CONFIG_FRAGMENTS: ${{ inputs.add_fragments }}
+          REMOVE_CONFIG_FRAGMENTS: ${{ inputs.remove_fragments }}
+        run: |
+          available_gb=$(df --output=avail -BG . | tail -n 1 | tr -dc '0-9')
+          required_gb=20
+          if [[ "${{ inputs.model }}" == "MEDIATEK-WIFI-YES" ]]; then
+            required_gb=35
+          fi
+          if (( available_gb < required_gb )); then
+            echo "Insufficient disk space: ${available_gb}G available, ${required_gb}G required" >&2
+            exit 1
+          fi
+          ./build.sh ${{ inputs.model }}
+
+      - name: Get Kernel Verion
+        run: |
+          # 获取内核版本
+          KVER=$(grep -h -oP "^kernel.*" ./firmware/*.manifest | grep -oP "[4-6]\.[0-9]{1,3}\.[0-9]{1,3}" | sort -u | head -n 1)
+          echo "KVER=${KVER:-unknown}" >> "$GITHUB_ENV"
+
+      - name: Delete Old Cache
+        run: |
+          # 获取缓存列表并删除
+          gh cache list --key ${{ matrix.os }}-${{ inputs.model }}- --json key --jq '.[] | .key' | while read -r key; do
+            gh cache delete "$key"
+          done
+          # 输出缓存状态
+          echo "========cache status========"
+          echo "ccache: $(du -sh ./action_build/.ccache | cut -f 1)"
+          echo "staging: $(du -sh ./action_build/staging_dir | cut -f 1)"
+
+      - name: Machine Information (Post-build)
+        run: |
+          echo "=============== Post-build Snapshot ==============="
+          echo "Time: $(date '+%F %T %Z')"
+          echo "Runner: ${RUNNER_NAME} (${RUNNER_OS}/${RUNNER_ARCH})"
+          echo "Kernel: $(uname -r)"
+          echo "Uptime: $(uptime -p)"
+          echo "===================================================="
+          echo "[CPU]"
+          lscpu | grep -E "Model name|Architecture|CPU\\(s\\)|Thread\\(s\\) per core|Core\\(s\\) per socket|CPU max MHz"
+          echo "===================================================="
+          echo "[Memory]"
+          free -h
+          echo "===================================================="
+          echo "[Disk]"
+          df -hT
+          echo "----------------------------------------------------"
+          df -hi
+          echo "===================================================="
+          echo "[Build Outputs]"
+          du -sh ./action_build/.ccache 2>/dev/null || true
+          du -sh ./action_build/staging_dir 2>/dev/null || true
+          du -sh ./firmware 2>/dev/null || true
+          echo "Firmware file count: $(ls -1 ./firmware 2>/dev/null | wc -l)"
+          echo "===================================================="
+
+      - name: Package Kmods
+        if: ${{ !startsWith(inputs.model, 'MEDIATEK-WIFI-') && !contains(fromJSON('["S20L-WIFI-YES","S20P-WIFI-YES","S20-WIFI-NO"]'), inputs.model) }}
+        run: |
+          if [ ! -d "./action_build/bin" ]; then
+            echo "kmod source directory not found: ./action_build/bin" >&2
+            exit 1
+          fi
+
+          KMOD_LIST=$(mktemp)
+          trap 'rm -f "$KMOD_LIST"' EXIT
+
+          (
+            cd ./action_build/bin
+            find . -type f \( -name "kmod*.ipk" -o -name "kmod*.apk" \) -print | sort > "$KMOD_LIST"
+          )
+
+          if [ ! -s "$KMOD_LIST" ]; then
+            echo "No kmod packages found under ./action_build/bin" >&2
+            exit 1
+          fi
+
+          kmod_count=$(wc -l < "$KMOD_LIST" | tr -d '[:space:]')
+          archive_name="kmods_${{ inputs.model }}_${KVER:-unknown-kernel}_${BUILD_DATE}.tar.gz"
+          tar -C ./action_build/bin -czf "$archive_name" -T "$KMOD_LIST"
+
+          echo "KMOD_ARCHIVE=$archive_name" >> "$GITHUB_ENV"
+          echo "Packaged $kmod_count kmod packages into $archive_name"
+
+      - name: Package OpenWrt Firmware
+        if: ${{ inputs.model == 'n1_immwrt' }}
+        uses: unifreq/openwrt_packit@8007d3efd49bb42aa20c5755a50af21dc7a438e1
+        env:
+          OPENWRT_ARMVIRT: firmware/*.tar.gz
+          PACKAGE_SOC: s905d
+          KERNEL_VERSION_NAME: 6.6.y
+          WHOAMI: ZqinKing
+
+      - name: Prepare Release Body
+        env:
+          MODEL: ${{ inputs.model }}
+        run: |
+          if [[ "$MODEL" == "bq3588c_immwrt" ]]; then
+            cat > release_body.txt <<'EOF'
+          Bearkey BQ3588C ImmortalWrt
+
+          `ext4-combined.img.gz` 是内含 RKdev 主线 U-Boot 的整盘镜像。可解压后写入整盘，也可在 RKdev 恢复系统中选中同一个镜像刷入 eMMC 系统区。
+
+          物理网口和板载 Wi-Fi 属于 LAN，FM650-CN 的 USB NCM 接口为 WAN。
+          EOF
+            exit 0
+          fi
+          echo "云编译发布" > release_body.txt
+          echo "源码：${{ env.BUILD_SRC }}" >> release_body.txt
+          echo "Kernel: ${{ env.KVER }}" >> release_body.txt
+          echo "WIFI密码: 12345678" >> release_body.txt
+          echo "LAN地址: 192.168.100.1" >> release_body.txt
+          if [[ -n "${KMOD_ARCHIVE:-}" ]]; then
+            echo "KMOD归档: ${KMOD_ARCHIVE}" >> release_body.txt
+          else
+            echo "KMOD归档: 多设备构建为节省空间已跳过" >> release_body.txt
+          fi
+          if [[ -n "${{ inputs.upstream_sha }}" ]]; then
+            echo "上游提交: ${{ inputs.upstream_sha }}" >> release_body.txt
+            echo "构建指纹: ${{ inputs.build_fingerprint }}" >> release_body.txt
+          fi
+          echo "插件：" >> release_body.txt
+          echo "$(grep -oP "luci-app(-[a-zA-Z0-9]{1,}){1,}" ./firmware/*.manifest | awk -F":" '{print $NF}')"  >> release_body.txt
+
+      - name: Prepare Release Files
+        run: |
+          rm -rf ./release_files
+          mkdir -p ./release_files
+          if [[ "${{ inputs.model }}" == "n1_immwrt" ]]; then
+            source_dir="${PACKAGED_OUTPUTPATH}"
+          else
+            source_dir="./firmware"
+          fi
+          find "$source_dir" -maxdepth 1 -type f -exec mv -f {} ./release_files/ \;
+          if [[ -n "${KMOD_ARCHIVE:-}" && -f "$KMOD_ARCHIVE" ]]; then
+            mv -f "$KMOD_ARCHIVE" ./release_files/
+          fi
+          if ! find ./release_files -maxdepth 1 -type f -print -quit | grep -q .; then
+            echo "No release files were prepared" >&2
+            exit 1
+          fi
+
+      - name: Release Firmware
+        uses: softprops/action-gh-release@v3.0.1
+        with:
+          tag_name: ${{ env.BUILD_DATE }}_${{ inputs.model }}
+          files: ./release_files/*
+          fail_on_unmatched_files: true
+          body_path: ./release_body.txt
+
+      - name: Prune Older BQ3588C Releases
+        if: inputs.model == 'bq3588c_immwrt'
+        env:
+          CURRENT_TAG: ${{ env.BUILD_DATE }}_bq3588c_immwrt
+        run: |
+          gh release list --limit 100 --exclude-drafts --json tagName | \
+            jq -r --arg current "$CURRENT_TAG" '.[] | .tagName | select(endswith("_bq3588c_immwrt") and . != $current)' | \
+            while IFS= read -r tag; do gh release delete "$tag" --cleanup-tag --yes; done
+
+      - name: Prune Old Monitored Releases
+        if: ${{ contains(fromJSON('["MEDIATEK-WIFI-YES","MEDIATEK-WIFI-NO","S20L-WIFI-YES","S20P-WIFI-YES","S20-WIFI-NO","jdcloud_ax6000_immwrt","jdcloud_ax6000_immwrt_honk"]'), inputs.model) }}
+        env:
+          MODEL: ${{ inputs.model }}
+        run: |
+          gh release list --limit 100 --json tagName,publishedAt | \
+            jq -r --arg suffix "_$MODEL" 'sort_by(.publishedAt) | reverse | map(select(.tagName | endswith($suffix))) | .[2:] | .[].tagName' | \
+            while read -r tag; do
+              if [[ -n "$tag" ]]; then
+                echo "Deleting old release: $tag"
+                gh release delete "$tag" --cleanup-tag --yes || true
+              fi
+            done
+
+      - name: Prepare Successful Build Marker
+        if: ${{ inputs.build_fingerprint != '' }}
+        run: |
+          marker_dir=".ci-state/${{ inputs.model }}"
+          mkdir -p "$marker_dir"
+          printf '%s\n%s\n' "${{ inputs.upstream_sha }}" "${{ inputs.build_fingerprint }}" > "$marker_dir/upstream.txt"
+
+      - name: Save Successful Build Marker
+        if: ${{ inputs.build_fingerprint != '' }}
+        uses: actions/cache@v6.1.0
+        with:
+          path: ./.ci-state/${{ inputs.model }}
+          key: upstream-watch-${{ inputs.model }}-${{ inputs.build_fingerprint }}
+
+      - name: Cleanup Target Build
+        if: ${{ always() }}
+        run: |
+          if [ -f ./action_build/Makefile ]; then
+            make -C ./action_build clean || true
+          fi
+          rm -rf ./action_build/build_dir ./action_build/staging_dir/target-* ./action_build/bin ./firmware ./release_files ./kmods_*.tar.gz
+          df -hT

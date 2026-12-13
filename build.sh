@@ -1,0 +1,756 @@
+#!/usr/bin/env bash
+
+set -e
+set -o pipefail
+
+# 定位 wrt_core，兼容仓库根目录或上级目录调用。
+if [ -d "wrt_core" ]; then
+    WRT_CORE_PATH="wrt_core"
+elif [ -d "../wrt_core" ]; then
+    WRT_CORE_PATH="../wrt_core"
+else
+    echo "Error: wrt_core directory not found!"
+    exit 1
+fi
+
+BASE_PATH=$(cd "$WRT_CORE_PATH" && pwd)
+
+REPO_ROOT=$(cd "$BASE_PATH/.." && pwd)
+
+Dev=$1
+Build_Mod=$2
+
+SUPPORTED_DEVS=()
+
+# 只有 compilecfg 与 deconfig 同名成对存在的设备才可构建。
+collect_supported_devs() {
+    local ini_file
+    local dev_key
+    local IFS
+
+    SUPPORTED_DEVS=()
+
+    for ini_file in "$BASE_PATH"/compilecfg/*.ini; do
+        [[ -f "$ini_file" ]] || continue
+
+        dev_key=$(basename "$ini_file" .ini)
+        if [[ -f "$BASE_PATH/deconfig/$dev_key.config" ]]; then
+            SUPPORTED_DEVS+=("$dev_key")
+        fi
+    done
+
+    if [[ ${#SUPPORTED_DEVS[@]} -eq 0 ]]; then
+        return
+    fi
+
+    IFS=$'\n' SUPPORTED_DEVS=($(printf '%s\n' "${SUPPORTED_DEVS[@]}" | LC_ALL=C sort))
+}
+
+print_usage() {
+    echo "Usage: $0 <device> [debug|container|container_debug|config_preview]"
+    echo "       ./start.sh"
+}
+
+print_supported_devs() {
+    local index
+
+    echo "Supported devices:"
+    for ((index = 0; index < ${#SUPPORTED_DEVS[@]}; index++)); do
+        printf "  %d) %s\n" "$((index + 1))" "${SUPPORTED_DEVS[index]}"
+    done
+}
+
+prompt_select_dev() {
+    local input
+    local selected_index
+
+    while true; do
+        print_supported_devs
+        printf "Select device by number (q to quit): "
+
+        if ! read -r input; then
+            echo
+            echo "Cancelled."
+            exit 1
+        fi
+
+        if [[ "$input" =~ ^[[:space:]]*[qQ][[:space:]]*$ ]]; then
+            echo "Cancelled."
+            exit 1
+        fi
+
+        if [[ "$input" =~ ^[[:space:]]*([0-9]+)[[:space:]]*$ ]]; then
+            selected_index=${BASH_REMATCH[1]}
+            if ((selected_index >= 1 && selected_index <= ${#SUPPORTED_DEVS[@]})); then
+                Dev=${SUPPORTED_DEVS[selected_index - 1]}
+                return
+            fi
+        fi
+
+        echo "Invalid selection. Please enter a number between 1 and ${#SUPPORTED_DEVS[@]}."
+    done
+}
+
+prompt_select_build_mode() {
+    local input
+
+    while true; do
+        echo "Build mode:"
+        echo "  1) normal"
+        echo "  2) debug"
+        echo "  3) container"
+        echo "  4) container_debug"
+        echo "  5) config_preview"
+        printf "Select build mode (1-5, q to quit): "
+
+        if ! read -r input; then
+            echo
+            echo "Cancelled."
+            exit 1
+        fi
+
+        if [[ "$input" =~ ^[[:space:]]*[qQ][[:space:]]*$ ]]; then
+            echo "Cancelled."
+            exit 1
+        fi
+
+        if [[ "$input" =~ ^[[:space:]]*1[[:space:]]*$ ]]; then
+            Build_Mod=""
+            return
+        fi
+
+        if [[ "$input" =~ ^[[:space:]]*2[[:space:]]*$ ]]; then
+            Build_Mod="debug"
+            return
+        fi
+
+        if [[ "$input" =~ ^[[:space:]]*3[[:space:]]*$ ]]; then
+            Build_Mod="container"
+            return
+        fi
+
+        if [[ "$input" =~ ^[[:space:]]*4[[:space:]]*$ ]]; then
+            Build_Mod="container_debug"
+            return
+        fi
+
+        if [[ "$input" =~ ^[[:space:]]*5[[:space:]]*$ ]]; then
+            Build_Mod="config_preview"
+            return
+        fi
+
+        echo "Invalid selection. Please enter 1, 2, 3, 4, or 5."
+    done
+}
+
+is_interactive_terminal() {
+    [[ -t 0 && -t 1 ]]
+}
+
+validate_build_mode() {
+    case "$Build_Mod" in
+        ""|debug|container|container_debug|config_preview)
+            return 0
+            ;;
+        *)
+            echo "Error: unsupported build mode: $Build_Mod" >&2
+            print_usage >&2
+            exit 1
+            ;;
+    esac
+}
+
+if [[ $# -eq 0 ]]; then
+    collect_supported_devs
+
+    if [[ ${#SUPPORTED_DEVS[@]} -eq 0 ]]; then
+        echo "Error: no supported devices found."
+        exit 1
+    fi
+
+    if ! is_interactive_terminal; then
+        print_usage
+        print_supported_devs
+        exit 1
+    fi
+
+    prompt_select_dev
+
+    if [[ -z $Build_Mod ]]; then
+        prompt_select_build_mode
+    fi
+fi
+
+CONFIG_FILE="$BASE_PATH/deconfig/$Dev.config"
+INI_FILE="$BASE_PATH/compilecfg/$Dev.ini"
+
+if [[ ! -f $CONFIG_FILE ]]; then
+    echo "Config not found: $CONFIG_FILE"
+    exit 1
+fi
+
+if [[ ! -f $INI_FILE ]]; then
+    echo "INI file not found: $INI_FILE"
+    exit 1
+fi
+
+validate_build_mode
+
+read_ini_by_key() {
+    local key=$1
+    awk -F"=" -v key="$key" '$1 == key {print $2}' "$INI_FILE"
+}
+
+CONFIG_FRAGMENT_DIR="$BASE_PATH/deconfig/fragments"
+DEFAULT_CONFIG_FRAGMENTS=()
+ADD_CONFIG_FRAGMENT_LIST=()
+REMOVE_CONFIG_FRAGMENT_LIST=()
+EFFECTIVE_CONFIG_FRAGMENTS=()
+DOCKER_STACK_PATCHES_ENABLED=0
+DAED_PACKAGES_ENABLED=0
+HONK_PACKAGES_ENABLED=0
+
+parse_fragment_csv() {
+    local csv=$1
+    local output_array=$2
+    local item
+    local -n target_array="$output_array"
+
+    target_array=()
+    csv=${csv//[[:space:]]/}
+    [[ -n $csv ]] || return 0
+
+    IFS=',' read -r -a target_array <<< "$csv"
+    for item in "${target_array[@]}"; do
+        if [[ -z $item ]]; then
+            echo "Error: empty config fragment name in '$csv'." >&2
+            exit 1
+        fi
+
+        if [[ ! $item =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+            echo "Error: invalid config fragment name '$item'." >&2
+            exit 1
+        fi
+    done
+}
+
+fragment_in_list() {
+    local fragment=$1
+    shift
+    local item
+
+    for item in "$@"; do
+        [[ $item == "$fragment" ]] && return 0
+    done
+
+    return 1
+}
+
+append_unique_fragment() {
+    local fragment=$1
+    local output_array=$2
+    local -n target_array="$output_array"
+
+    fragment_in_list "$fragment" "${target_array[@]}" && return 0
+    target_array+=("$fragment")
+}
+
+validate_enable_fragment() {
+    local fragment=$1
+    local fragment_path="$CONFIG_FRAGMENT_DIR/$fragment.config"
+
+    if [[ ! -f $fragment_path ]]; then
+        echo "Error: config fragment not found: $fragment_path" >&2
+        exit 1
+    fi
+}
+
+join_fragments() {
+    local IFS=','
+    echo "$*"
+}
+
+resolve_config_fragments() {
+    local fragment
+    local candidate_fragments=()
+
+    parse_fragment_csv "$(read_ini_by_key "CONFIG_FRAGMENTS")" DEFAULT_CONFIG_FRAGMENTS
+    parse_fragment_csv "${ADD_CONFIG_FRAGMENTS:-}" ADD_CONFIG_FRAGMENT_LIST
+    parse_fragment_csv "${REMOVE_CONFIG_FRAGMENTS:-}" REMOVE_CONFIG_FRAGMENT_LIST
+
+    for fragment in "${DEFAULT_CONFIG_FRAGMENTS[@]}" "${ADD_CONFIG_FRAGMENT_LIST[@]}" "${REMOVE_CONFIG_FRAGMENT_LIST[@]}"; do
+        validate_enable_fragment "$fragment"
+    done
+
+    for fragment in "${DEFAULT_CONFIG_FRAGMENTS[@]}" "${ADD_CONFIG_FRAGMENT_LIST[@]}"; do
+        append_unique_fragment "$fragment" candidate_fragments
+    done
+
+    EFFECTIVE_CONFIG_FRAGMENTS=()
+    for fragment in "${candidate_fragments[@]}"; do
+        if ! fragment_in_list "$fragment" "${REMOVE_CONFIG_FRAGMENT_LIST[@]}"; then
+            EFFECTIVE_CONFIG_FRAGMENTS+=("$fragment")
+        fi
+    done
+
+    for fragment in "${REMOVE_CONFIG_FRAGMENT_LIST[@]}"; do
+        if [[ $fragment == "nss" ]]; then
+            echo "Warning: removing platform fragment 'nss' is high risk." >&2
+        fi
+    done
+
+    if fragment_in_list "docker_deps" "${EFFECTIVE_CONFIG_FRAGMENTS[@]}"; then
+        DOCKER_STACK_PATCHES_ENABLED=1
+    else
+        DOCKER_STACK_PATCHES_ENABLED=0
+    fi
+
+    if fragment_in_list "daed" "${EFFECTIVE_CONFIG_FRAGMENTS[@]}"; then
+        DAED_PACKAGES_ENABLED=1
+    else
+        DAED_PACKAGES_ENABLED=0
+    fi
+
+    if fragment_in_list "honk" "${EFFECTIVE_CONFIG_FRAGMENTS[@]}"; then
+        HONK_PACKAGES_ENABLED=1
+    else
+        HONK_PACKAGES_ENABLED=0
+    fi
+}
+
+print_config_fragment_summary() {
+    echo "Config fragments:"
+    echo "  Device: $Dev"
+    echo "  Default fragments: $(join_fragments "${DEFAULT_CONFIG_FRAGMENTS[@]}")"
+    echo "  Add fragments: $(join_fragments "${ADD_CONFIG_FRAGMENT_LIST[@]}")"
+    echo "  Remove fragments: $(join_fragments "${REMOVE_CONFIG_FRAGMENT_LIST[@]}")"
+    echo "  Effective fragments: $(join_fragments "${EFFECTIVE_CONFIG_FRAGMENTS[@]}")"
+    echo "  Docker stack patches: $([[ $DOCKER_STACK_PATCHES_ENABLED == "1" ]] && echo enabled || echo skipped)"
+    echo "  Daed packages: $([[ $DAED_PACKAGES_ENABLED == "1" ]] && echo enabled || echo skipped)"
+    echo "  Honk packages: $([[ $HONK_PACKAGES_ENABLED == "1" ]] && echo enabled || echo skipped)"
+    if [[ -n $EXPECTED_KERNEL ]]; then
+        echo "  Expected kernel: $EXPECTED_KERNEL"
+    fi
+}
+
+print_config_preview() {
+    print_config_fragment_summary
+    echo "Config assembly order:"
+    echo "  1) $CONFIG_FILE"
+    echo "  2) $BASE_PATH/deconfig/compile_base.config"
+
+    local order=3
+    local fragment
+    for fragment in "${EFFECTIVE_CONFIG_FRAGMENTS[@]}"; do
+        echo "  $order) $CONFIG_FRAGMENT_DIR/$fragment.config"
+        order=$((order + 1))
+    done
+
+}
+
+prepare_container_image() {
+    local base_image=$1
+    local image_name=$2
+    local container_tmp_Dockerfile
+    local container_default_user
+
+    container_tmp_Dockerfile=$(mktemp Dockerfile.XXXXXX)
+
+    cleanup_container_dockerfile() {
+        rm -f "$container_tmp_Dockerfile"
+    }
+
+    trap cleanup_container_dockerfile RETURN
+
+    docker pull "$base_image"
+    container_default_user=$(docker run --rm "$base_image" whoami)
+    cat > "$container_tmp_Dockerfile" <<EOF
+FROM $base_image
+USER root
+RUN apt-get update && apt-get install -y sudo git jq build-essential cmake g++ clang bison flex libelf-dev libncurses5-dev python3-distutils zlib1g-dev python3 pkg-config libssl-dev
+USER $container_default_user
+RUN git config --global pull.rebase false
+RUN git config --global advice.detachedHead false
+CMD ["bash", "wrt_core/build_container.sh", "$image_name"]
+EOF
+    docker build -t "$image_name" -f "$container_tmp_Dockerfile" .
+}
+
+run_container_build() {
+    local container_build_mod=$1
+    local build_target_sdk
+    local container_name
+
+    build_target_sdk=$(read_ini_by_key "BUILD_TARGET_SDK")
+
+    if [[ -z "$build_target_sdk" ]]; then
+        echo "BUILD_TARGET_SDK not specified in $INI_FILE. Using default: openwrt-25.12"
+        build_target_sdk="immortalwrt/sdk:openwrt-25.12"
+    fi
+    if [[ "$build_target_sdk" == "immortalwrt/sdk:openwrt-25.12" ]]; then
+        build_target_sdk="immortalwrt/sdk:openwrt-25.12@sha256:74ee63a3d66010bbf04e734965d467836c46ad7d46d6fb37d084466de0312fed"
+    fi
+
+    container_name="$(echo "$Dev" | tr '[:upper:]' '[:lower:]' | tr '/:' '-_')-build-container"
+
+    prepare_container_image "$build_target_sdk" "$container_name"
+    docker run --rm --user root \
+        -v "$REPO_ROOT":/build \
+        -w /build \
+        -e ADD_CONFIG_FRAGMENTS \
+        -e REMOVE_CONFIG_FRAGMENTS \
+        --shm-size=8g \
+        --ipc=shareable \
+        --ulimit nofile=65535:65535 \
+        "$container_name" \
+        bash wrt_core/build_container.sh "$Dev" "$container_build_mod"
+}
+
+remove_uhttpd_dependency() {
+    local config_path="$BASE_PATH/../$BUILD_DIR/.config"
+    local luci_makefile_path="$BASE_PATH/../$BUILD_DIR/feeds/luci/collections/luci/Makefile"
+
+    if grep -q "CONFIG_PACKAGE_luci-app-quickfile=y" "$config_path"; then
+        if [ -f "$luci_makefile_path" ]; then
+            sed -i '/luci-light/d' "$luci_makefile_path"
+            echo "Removed uhttpd (luci-light) dependency as luci-app-quickfile (nginx) is enabled."
+        fi
+    fi
+}
+
+if [[ $Build_Mod == "container" ]]; then
+    run_container_build ""
+    exit 0
+fi
+
+if [[ $Build_Mod == "container_debug" ]]; then
+    run_container_build "debug"
+    exit 0
+fi
+
+apply_config() {
+    local fragment
+
+    \cp -f "$CONFIG_FILE" "$BASE_PATH/../$BUILD_DIR/.config"
+
+    cat "$BASE_PATH/deconfig/compile_base.config" >> "$BASE_PATH/../$BUILD_DIR/.config"
+
+    for fragment in "${EFFECTIVE_CONFIG_FRAGMENTS[@]}"; do
+        cat "$CONFIG_FRAGMENT_DIR/$fragment.config" >> "$BASE_PATH/../$BUILD_DIR/.config"
+    done
+
+}
+
+verify_theme_config() {
+    local symbol
+    local required_symbols=(
+        "CONFIG_PACKAGE_luci-theme-bootstrap=y"
+        "CONFIG_PACKAGE_luci-theme-argon=y"
+        "CONFIG_PACKAGE_luci-app-argon-config=y"
+        "CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=y"
+        "CONFIG_PACKAGE_luci-theme-aurora=y"
+        "CONFIG_PACKAGE_luci-app-aurora-config=y"
+        "CONFIG_PACKAGE_luci-i18n-aurora-config-zh-cn=y"
+        "CONFIG_PACKAGE_ucode-mod-math=y"
+    )
+    local missing_symbols=()
+
+    if [[ ! -d feeds/luci/modules/luci-base/ucode ]]; then
+        return 0
+    fi
+
+    for symbol in "${required_symbols[@]}"; do
+        if ! grep -qxF "$symbol" .config; then
+            missing_symbols+=("$symbol")
+        fi
+    done
+
+    if [[ ${#missing_symbols[@]} -ne 0 ]]; then
+        printf 'Error: make defconfig dropped required LuCI theme settings:\n' >&2
+        printf '  - %s\n' "${missing_symbols[@]}" >&2
+        return 1
+    fi
+}
+
+verify_apk_config() {
+    local symbol
+    local required_symbols=(
+        "CONFIG_USE_APK=y"
+        "CONFIG_SIGNED_PACKAGES=y"
+        "CONFIG_PACKAGE_apk-openssl=y"
+        "CONFIG_PACKAGE_openwrt-keyring=y"
+        "CONFIG_PACKAGE_luci-app-store=y"
+    )
+    local forbidden_symbols=(
+        "CONFIG_PACKAGE_opkg=y"
+        "CONFIG_PACKAGE_luci-lib-ipkg=y"
+    )
+    local missing_symbols=()
+    local enabled_forbidden_symbols=()
+
+    for symbol in "${required_symbols[@]}"; do
+        if ! grep -qxF "$symbol" .config; then
+            missing_symbols+=("$symbol")
+        fi
+    done
+
+    for symbol in "${forbidden_symbols[@]}"; do
+        if grep -qxF "$symbol" .config; then
+            enabled_forbidden_symbols+=("$symbol")
+        fi
+    done
+
+    if [[ ${#missing_symbols[@]} -ne 0 ]]; then
+        printf 'Error: make defconfig dropped required APK settings:\n' >&2
+        printf '  - %s\n' "${missing_symbols[@]}" >&2
+        return 1
+    fi
+
+    if [[ ${#enabled_forbidden_symbols[@]} -ne 0 ]]; then
+        printf 'Error: OPKG-only packages are still enabled in APK mode:\n' >&2
+        printf '  - %s\n' "${enabled_forbidden_symbols[@]}" >&2
+        return 1
+    fi
+}
+
+retry_failed_downloads_verbose() {
+    local download_log=$1
+    local package_target
+    local retry_log
+    local failed_packages=()
+
+    mapfile -t failed_packages < <(
+        sed -nE 's/.*ERROR: ([^[:space:]]+) failed to build.*/\1/p' "$download_log" | sort -u
+    )
+
+    retry_log=$(mktemp)
+    for package_target in "${failed_packages[@]}"; do
+        echo "Verbose download retry: $package_target"
+        if make "$package_target/download" V=s 2>&1 | tee "$retry_log"; then
+            continue
+        fi
+        # 仅匹配已知 firewall4 打包哈希差异时修正，再次下载校验。
+        if adopt_local_git_tarball_hash "$package_target" "$retry_log"; then
+            make "$package_target/download" V=s || true
+        fi
+    done
+    rm -f "$retry_log"
+}
+
+preflight_download_sources() {
+    local download_jobs
+    local download_log
+    local download_failed=0
+    local failure_pattern
+
+    download_jobs=$(($(nproc) * 2))
+    download_log=$(mktemp)
+    failure_pattern='ERROR: .* failed to build|make .*download: build failed|Hash mismatch|No more mirrors to try - giving up'
+
+    echo "预下载并校验全部源码包，发现错误将停止编译..."
+    if ! make download -j"$download_jobs" 2>&1 | tee "$download_log"; then
+        download_failed=1
+    fi
+
+    if grep -Eq "$failure_pattern" "$download_log"; then
+        download_failed=1
+    fi
+
+    if (( download_failed != 0 )); then
+        echo "源码包预下载出现问题，逐包重试中..." >&2
+        grep -E "$failure_pattern" "$download_log" | tail -n 30 >&2 || true
+        retry_failed_downloads_verbose "$download_log"
+        # 重试成功的包已进入 dl/ 缓存，全量复查成本很低；仍有失败才中止。
+        local recheck_log
+        recheck_log=$(mktemp)
+        if make download -j"$download_jobs" > "$recheck_log" 2>&1 \
+            && ! grep -Eq "$failure_pattern" "$recheck_log"; then
+            echo "逐包重试成功，源码包预下载与校验通过，继续编译。"
+            rm -f "$download_log" "$recheck_log"
+            return 0
+        fi
+        echo "Error: 逐包重试后仍有源码包下载失败，已在正式编译前停止。" >&2
+        grep -E "$failure_pattern" "$recheck_log" | tail -n 30 >&2 || true
+        if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+            echo "### 源码包预检失败" >> "$GITHUB_STEP_SUMMARY"
+            echo "已在正式编译前停止，请查看 Build Firmware 步骤中的详细下载日志。" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        rm -f "$download_log" "$recheck_log"
+        return 1
+    fi
+
+    rm -f "$download_log"
+    echo "源码包预下载与校验通过。"
+}
+
+# 读取设备元信息，确定上游源码和构建目录。
+REPO_URL=$(read_ini_by_key "REPO_URL")
+REPO_BRANCH=$(read_ini_by_key "REPO_BRANCH")
+REPO_BRANCH=${REPO_BRANCH:-main}
+BUILD_DIR=$(read_ini_by_key "BUILD_DIR")
+COMMIT_HASH=$(read_ini_by_key "COMMIT_HASH")
+COMMIT_HASH=${COMMIT_HASH:-none}
+EXPECTED_KERNEL=$(read_ini_by_key "EXPECTED_KERNEL")
+
+resolve_config_fragments
+
+if [[ $Build_Mod == "config_preview" ]]; then
+    print_config_preview
+    exit 0
+fi
+
+if [[ -d action_build ]]; then
+    # GitHub Actions 使用 action_build 作为固定构建目录。
+    BUILD_DIR="action_build"
+fi
+
+DOCKER_STACK_PATCHES_ENABLED="$DOCKER_STACK_PATCHES_ENABLED" \
+    DAED_PACKAGES_ENABLED="$DAED_PACKAGES_ENABLED" \
+    HONK_PACKAGES_ENABLED="$HONK_PACKAGES_ENABLED" \
+    "$BASE_PATH/update.sh" "$REPO_URL" "$REPO_BRANCH" "$BUILD_DIR" "$COMMIT_HASH"
+
+# 写入本次发布的版本/构建时间/git commit（供 LuCI 和 s20p-version 使用）。
+if [[ -x "$BASE_PATH/tools/stamp-release.sh" ]]; then
+    S20P_VERSION="${S20P_VERSION:-v1.1.3}" "$BASE_PATH/tools/stamp-release.sh" "$Dev"
+fi
+
+# FastNet 预编译二进制：仓库不提交 12MB 二进制，构建时下载并按 SHA256 校验。
+prepare_fastnet_binary() {
+    local files_dir="$1"
+    local ver="0.8.10"
+    local tarball="fastnet-binary-${ver}.tar.gz"
+    local url="https://fw.koolcenter.com/binary/fastnet/${tarball}"
+    local sha="7201986d9b01b83ba6eb3fd0080916caf31a01fb26a0fcc216c53a6e6297b8ba"
+    local cache_dir="$REPO_ROOT/.cache/fastnet"
+    local archive="$cache_dir/$tarball"
+    local tmp_archive="$archive.tmp.$$"
+    local tmpdir
+
+    mkdir -p "$cache_dir"
+    exec 9>"$cache_dir/.lock"
+    flock 9
+    if [[ ! -f "$archive" ]] || ! printf '%s  %s\n' "$sha" "$archive" | sha256sum -c - >/dev/null 2>&1; then
+        \rm -f "$tmp_archive"
+        if ! curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 600 -o "$tmp_archive" "$url"; then
+            \rm -f "$tmp_archive"
+            echo "错误：FastNet 二进制下载失败：$url" >&2
+            return 1
+        fi
+        if ! printf '%s  %s\n' "$sha" "$tmp_archive" | sha256sum -c - >/dev/null 2>&1; then
+            \rm -f "$tmp_archive"
+            echo "错误：FastNet 二进制 SHA256 校验失败：$url" >&2
+            return 1
+        fi
+        mv -f "$tmp_archive" "$archive"
+    fi
+    flock -u 9
+    exec 9>&-
+
+    tmpdir=$(mktemp -d) || return 1
+    if ! tar -xzf "$archive" -C "$tmpdir" || \
+       ! install -d "$files_dir/usr/sbin" || \
+       ! install -m 0755 "$tmpdir/fastnet-binary-${ver}/FastNet.aarch64" "$files_dir/usr/sbin/FastNet"; then
+        \rm -rf "$tmpdir"
+        echo "错误：FastNet 二进制解包或安装失败" >&2
+        return 1
+    fi
+    \rm -rf "$tmpdir"
+    echo "已加入 FastNet 预编译二进制: usr/sbin/FastNet (${ver})"
+}
+
+# 机型 files 覆盖层：wrt_core/files/<机型名>/ → 构建树 files/
+# 先清空，避免上一次构建残留的已删除文件（例如旧的 wanb/mwan3 脚本）混入镜像。
+if [[ -d "$BASE_PATH/files/$Dev" ]]; then
+    \rm -rf "$BASE_PATH/../$BUILD_DIR/files"
+    mkdir -p "$BASE_PATH/../$BUILD_DIR/files"
+    cp -a "$BASE_PATH/files/$Dev/." "$BASE_PATH/../$BUILD_DIR/files/"
+    echo "已注入机型 files 覆盖层: files/$Dev"
+fi
+
+if [[ "$Dev" == "S20P-WIFI-YES" ]]; then
+    prepare_fastnet_binary "$BASE_PATH/../$BUILD_DIR/files"
+    # Patched quickstart backend (v0.18.0 + orphan-access-binding fix, see
+    # docs/QUICKSTART_QUOTA_FIX.md). Ships in the files overlay and
+    # overwrites the package binary; verify integrity before packaging.
+    qs_bin="$BASE_PATH/../$BUILD_DIR/files/usr/sbin/quickstart"
+    qs_sha="9241d9dfe4cf1b1ae06bb6017beeee2978dc27f3a62c7ffa7b6f48de53918499"
+    if [ -f "$qs_bin" ]; then
+        printf '%s  %s\n' "$qs_sha" "$qs_bin" | sha256sum -c - >/dev/null || {
+            echo "错误：补丁版 quickstart SHA256 校验失败：$qs_bin"
+            exit 1
+        }
+        echo "已校验补丁版 quickstart 二进制（v0.18.0-s20p3）"
+    fi
+fi
+
+apply_config
+print_config_fragment_summary
+remove_uhttpd_dependency
+
+cd "$BASE_PATH/../$BUILD_DIR"
+source "$BASE_PATH/modules/verify.sh"
+verify_expected_kernel_version "$EXPECTED_KERNEL" "target/linux/mediatek/Makefile"
+make defconfig
+verify_theme_config
+verify_apk_config
+verify_daed_config .config "$DAED_PACKAGES_ENABLED"
+verify_honk_config .config "$HONK_PACKAGES_ENABLED"
+if [[ "$Dev" == "S20P-WIFI-YES" ]]; then
+    required_s20p_packages=(
+        docker luci-app-store luci-app-openclash tailscale frps ddnsto aria2
+        hd-idle nlbwmon luci-app-taskplan smartdns udpxy
+        luci-app-wol etherwake nginx-ssl fail2ban acme-acmesh acme-acmesh-dnsapi
+        app-meta-fastnet lucky zram-swap
+    )
+    for pkg in "${required_s20p_packages[@]}"; do
+        grep -qxF "CONFIG_PACKAGE_$pkg=y" .config || {
+            echo "错误：make defconfig 丢失了必需包 $pkg" >&2
+            exit 1
+        }
+    done
+fi
+
+if [[ $Build_Mod == "debug" ]]; then
+    exit 0
+fi
+
+# 多设备独立 rootfs 会随设备列表和逐设备包配置变化，不能复用旧 target 构建产物。
+# make clean 仅清理目标构建目录、目标 staging 和输出，不删除 dl 或已构建工具链。
+if grep -qE '^CONFIG_TARGET_MULTI_PROFILE=y$' .config && \
+    grep -qE '^CONFIG_TARGET_PER_DEVICE_ROOTFS=y$' .config; then
+    echo "检测到多设备独立 rootfs 配置，清理旧目标/rootfs 构建缓存..."
+    make clean
+fi
+
+TARGET_DIR="$BASE_PATH/../$BUILD_DIR/bin/targets"
+if [[ -d $TARGET_DIR ]]; then
+    find "$TARGET_DIR" -type f \( -name "*.bin" -o -name "*.manifest" -o -name "*efi.img.gz" -o -name "*combined.img.gz" -o -name "*.itb" -o -name "*.fip" -o -name "*.ubi" -o -name "*rootfs.tar.gz" \) -exec rm -f {} +
+fi
+
+source "$BASE_PATH/modules/download_fixes.sh"
+preflight_download_sources
+source "$BASE_PATH/modules/image_build.sh"
+enable_ci_rootfs_reclamation
+make -j$(($(nproc) + 1)) || make -j1 V=s
+
+FIRMWARE_DIR="$BASE_PATH/../firmware"
+\rm -rf "$FIRMWARE_DIR"
+mkdir -p "$FIRMWARE_DIR"
+firmware_collect_command=cp
+if [[ ${GITHUB_ACTIONS:-} == "true" ]]; then
+    firmware_collect_command=mv
+fi
+find "$TARGET_DIR" -type f \( -name "*.bin" -o -name "*.manifest" -o -name "*efi.img.gz" -o -name "*combined.img.gz" -o -name "*.itb" -o -name "*.fip" -o -name "*.ubi" -o -name "*rootfs.tar.gz" \) -exec "$firmware_collect_command" -f {} "$FIRMWARE_DIR/" \;
+\rm -f "$BASE_PATH/../firmware/Packages.manifest" 2>/dev/null
+if ! find "$FIRMWARE_DIR" -maxdepth 1 -type f -name '*supergateway_s20p*sysupgrade*.bin' -print -quit | grep -q .; then
+    echo "错误：构建完成但未找到 S20P sysupgrade 镜像" >&2
+    exit 1
+fi
+if ! find "$FIRMWARE_DIR" -maxdepth 1 -type f -name '*.manifest' -print -quit | grep -q .; then
+    echo "错误：构建完成但未找到固件 manifest" >&2
+    exit 1
+fi
+
+if [[ "$BUILD_DIR" == "action_build" ]]; then
+    make clean
+fi

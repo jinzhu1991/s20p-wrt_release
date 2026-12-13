@@ -1,0 +1,5 @@
+#!/bin/sh
+# Re-apply an optional OpenClash data directory when storage appears.
+[ "$ACTION" = "add" ] || exit 0
+[ -x /usr/bin/openclash-data ] && /usr/bin/openclash-data apply >/dev/null 2>&1
+exit 0

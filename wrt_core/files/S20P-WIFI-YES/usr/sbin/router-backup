@@ -1,0 +1,378 @@
+#!/bin/sh
+# Scheduled backup to a mounted USB/partition.
+#
+# Usage:
+#   router-backup                 run a backup now
+#   router-backup schedule        rewrite /etc/crontabs/root from UCI
+#   router-backup status          show effective config and cron line
+#   router-backup --dry-run       list files that would be archived
+#
+# UCI /etc/config/backup (main):
+#   enabled target subdir keep
+#   freq daily|weekly|monthly|custom   hour minute weekday day cron
+#   include_config include_docker include_opt include_iptv include_paths
+#   list exclude ...
+#
+# Retention: keep N newest config-*.tar.gz plus their .sha256/meta/packages.
+
+. /lib/functions.sh
+. "${MAINTENANCE_LIB:-/usr/lib/libmaintenance.sh}"
+config_load backup
+config_get_bool enabled main enabled 0
+config_get target main target ""
+config_get subdir main subdir "router-backup"
+config_get keep main keep 10
+config_get freq main freq "daily"
+config_get hour main hour 4
+config_get minute main minute 0
+config_get weekday main weekday 0
+config_get day main day 1
+config_get cron main cron ""
+config_get_bool include_config main include_config 1
+config_get_bool include_docker main include_docker 0
+config_get_bool include_opt main include_opt 0
+config_get_bool include_iptv main include_iptv 0
+config_get include_paths main include_paths ""
+
+log() { logger -t router-backup "$*"; }
+
+# ---------- schedule ----------
+valid_num() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; return 0; }
+
+cron_expr() {
+	local m h w d
+	m=$minute; h=$hour; w=$weekday; d=$day
+	valid_num "$m" || m=0
+	valid_num "$h" || h=4
+	valid_num "$w" || w=0
+	valid_num "$d" || d=1
+	[ "$m" -le 59 ] || m=0
+	[ "$h" -le 23 ] || h=4
+	[ "$w" -le 6 ] || w=0
+	[ "$d" -ge 1 ] && [ "$d" -le 28 ] || d=1
+	case "$freq" in
+		daily) echo "$m $h * * *" ;;
+		weekly) echo "$m $h * * $w" ;;
+		monthly) echo "$m $h $d * *" ;;
+		custom)
+			case "$cron" in
+				*[!0-9*,/-]*|'') echo "$m $h * * *" ;;
+				*) echo "$cron" ;;
+			esac
+			;;
+		*) echo "$m $h * * *" ;;
+	esac
+}
+
+write_schedule() {
+	local expr tmp
+	cron_acquire || { log "cannot acquire crontab lock"; return 1; }
+	tmp=/etc/crontabs/.root.$$.tmp
+	if [ "$enabled" != "1" ]; then
+		grep -v '/usr/sbin/router-backup' /etc/crontabs/root >"$tmp" 2>/dev/null || :
+		mv "$tmp" /etc/crontabs/root || { rm -f "$tmp"; cron_release; return 1; }
+		chmod 600 /etc/crontabs/root 2>/dev/null
+		cron_release
+		/etc/init.d/cron restart >/dev/null 2>&1 || kill -HUP $(pidof crond) 2>/dev/null
+		log "disabled; schedule removed"
+		return 0
+	fi
+	expr=$(cron_expr)
+	grep -v '/usr/sbin/router-backup' /etc/crontabs/root >"$tmp" 2>/dev/null || :
+	echo "$expr /usr/sbin/router-backup # router-backup" >>"$tmp"
+	mv "$tmp" /etc/crontabs/root || { rm -f "$tmp"; cron_release; return 1; }
+	chmod 600 /etc/crontabs/root 2>/dev/null
+	cron_release
+	/etc/init.d/cron restart >/dev/null 2>&1 || kill -HUP $(pidof crond) 2>/dev/null
+	log "schedule: $expr"
+	echo "$expr"
+}
+
+status_cfg() {
+	echo "enabled=$enabled"
+	echo "target=${target:-auto}"
+	echo "subdir=$subdir"
+	echo "keep=$keep"
+	echo "freq=$freq hour=$hour minute=$minute weekday=$weekday day=$day"
+	echo "include_config=$include_config include_docker=$include_docker include_opt=$include_opt include_iptv=$include_iptv"
+	echo "include_paths=${include_paths:-}"
+	echo "cron=$(cron_expr)"
+	echo "cron_line=$(grep '# router-backup$' /etc/crontabs/root 2>/dev/null | tail -1)"
+}
+
+# ---------- run ----------
+normalize_path() {
+	local p="${1:-}"
+	case "$p" in
+		/*) ;;
+		*) return 1 ;;
+	esac
+	p=${p#/}
+	p=${p%/}
+	case "$p" in
+		''|.|..|*..*|*//*|*/./*|*/.|*/|*[!A-Za-z0-9._/-]*) return 1 ;;
+	esac
+	printf '%s\n' "$p"
+}
+
+docker_root() {
+	local r
+	r=$(uci -q get dockerd.globals.data_root 2>/dev/null || true)
+	[ -n "$r" ] || r=/opt/docker
+	echo "${r%/}"
+}
+
+do_run() {
+	local dry="$1"
+	case "$keep" in ''|*[!0-9]*) keep=10 ;; esac
+	[ "$keep" -ge 1 ] || keep=1
+	[ "$keep" -le 100 ] || keep=100
+	case "$subdir" in
+		""|/*|*..*|*[!A-Za-z0-9._/-]*) log "invalid subdir"; exit 1 ;;
+	esac
+
+	if [ -z "$target" ]; then
+		for d in /mnt/*; do
+			[ -d "$d" ] && mountpoint -q "$d" && { target="$d"; break; }
+		done
+	fi
+	[ -n "$target" ] || { log "no target mounted"; exit 1; }
+	mountpoint -q "$target" || { log "$target is not a mountpoint"; exit 1; }
+
+	# Serialize all maintenance jobs and let safereboot wait instead of
+	# unmounting or restoring while a backup is running.
+	if ! maintenance_acquire; then
+		log "another maintenance job is running"
+		exit 1
+	fi
+	trap 'maintenance_release; rm -f /s20p-backup.manifest' EXIT
+	trap 'exit 1' HUP INT TERM PIPE
+
+	# Require free space sized to the selected content: a small USB stick can
+	# still hold a config-only backup, while Docker/opt backups cannot fill
+	# the disk halfway through tar.
+	local free_kb min_kb
+	free_kb=$(df -Pk "$target" 2>/dev/null | awk 'NR==2{print $4}')
+	case "$free_kb" in ''|*[!0-9]*) free_kb=0 ;; esac
+	min_kb=262144
+	if [ "$include_docker" = "1" ] || [ "$include_opt" = "1" ]; then
+		min_kb=1048576
+	elif [ "$include_iptv" = "1" ] || [ -n "$(echo $include_paths)" ]; then
+		min_kb=524288
+	fi
+	if [ "$free_kb" -lt "$min_kb" ]; then
+		log "not enough free space on $target (${free_kb}KB free, need ${min_kb}KB)"
+		exit 1
+	fi
+
+	local dir="$target/$subdir"
+	local host ts file tmp tmpfile list rel excludes p d r data_paths mode
+	host=$(cat /proc/sys/kernel/hostname 2>/dev/null || echo router)
+	ts=$(date +%Y%m%d-%H%M%S)
+	file="config-$host-$ts.tar.gz"
+
+	tmp=$(mktemp -d) || exit 1
+	list="$tmp/list.rel"
+	excludes="$tmp/excl"
+	: >"$list"
+	: >"$excludes"
+
+	# Base: sysupgrade config list
+	if [ "$include_config" = "1" ]; then
+		sysupgrade -l >"$tmp/list.abs" 2>/dev/null || { log "sysupgrade -l failed"; exit 1; }
+		sed 's|^/||' "$tmp/list.abs" >>"$list"
+	fi
+
+	# Docker data root (volumes/config only; image layers excluded below)
+	if [ "$include_docker" = "1" ]; then
+		r=$(docker_root)
+		p=$(normalize_path "$r") || { log "invalid docker root $r"; exit 1; }
+		[ -d "/$p" ] && echo "$p" >>"$list"
+		cat >>"$excludes" <<EOF
+$p/overlay2
+$p/overlay2/*
+$p/image
+$p/image/*
+$p/containers
+$p/containers/*
+$p/tmp
+$p/tmp/*
+$p/network
+$p/network/*
+$p/plugins
+$p/plugins/*
+EOF
+	fi
+
+	# /opt (everything except docker, which has its own switch)
+	if [ "$include_opt" = "1" ] && [ -d /opt ]; then
+		echo "opt" >>"$list"
+		if [ "$include_docker" != "1" ]; then
+			echo "opt/docker" >>"$excludes"
+			echo "opt/docker/*" >>"$excludes"
+		fi
+	fi
+
+	# IPTV private data
+	if [ "$include_iptv" = "1" ] && [ -d /opt/share/iptv ]; then
+		echo "opt/share/iptv" >>"$list"
+	fi
+
+	# Extra absolute paths (space separated)
+	for p in $include_paths; do
+		case "$p" in /*) ;; *) log "skip non-absolute include: $p"; continue ;; esac
+		d=$(normalize_path "$p") || { log "skip unsafe include: $p"; continue; }
+		if [ -e "/$d" ]; then echo "$d" >>"$list"; else log "skip missing include: $p"; fi
+	done
+
+	# Deduplicate, drop empties, and drop paths covered by a parent entry
+	# (e.g. opt/docker and opt/share/iptv are already inside opt).
+	sort -u "$list" | sed '/^$/d' | awk '
+		{ line[NR] = $0 }
+		END {
+			for (i = 1; i <= NR; i++) {
+				covered = 0
+				for (j = 1; j <= NR; j++)
+					if (i != j && index(line[i], line[j] "/") == 1) { covered = 1; break }
+				if (!covered) print line[i]
+			}
+		}' >"$tmp/list.uniq"
+	mv "$tmp/list.uniq" "$list"
+
+	# Non-config data paths that a --full restore should extract.
+	data_paths=""
+	if [ "$include_docker" = "1" ]; then
+		r=$(docker_root)
+		d=$(normalize_path "$r" 2>/dev/null) && data_paths="$data_paths $d"
+	fi
+	[ "$include_opt" = "1" ] && data_paths="$data_paths opt"
+	[ "$include_iptv" = "1" ] && data_paths="$data_paths opt/share/iptv"
+	for p in $include_paths; do
+		case "$p" in /*) ;; *) continue ;; esac
+		d=$(normalize_path "$p" 2>/dev/null) || continue
+		[ -e "/$d" ] && data_paths="$data_paths $d"
+	done
+	# "opt" already covers opt/docker and opt/share/iptv; collapse duplicates.
+	case " $data_paths " in *" opt "*) data_paths="opt" ;; esac
+	data_paths=$(printf '%s\n' $data_paths | sort -u | tr '\n' ' ')
+	data_paths=$(echo $data_paths)
+	if [ "$include_config" = "1" ] && [ -n "$data_paths" ]; then
+		mode=mixed
+	elif [ "$include_config" = "1" ]; then
+		mode=config
+	elif [ -n "$data_paths" ]; then
+		mode=data
+	else
+		log "nothing to back up: enable config or select at least one data path"
+		exit 1
+	fi
+
+	# Built-in excludes (re-downloadable data)
+	cat >>"$excludes" <<'EOF'
+etc/openclash/GeoSite.dat
+etc/openclash/GeoIP.dat
+etc/openclash/Country.mmdb
+etc/openclash/china_ip_route.ipset
+etc/openclash/china_ip6_route.ipset
+etc/openclash/rule_provider/*
+etc/openclash/geosite/*
+etc/openclash/core/*
+etc/smartdns/domain-set/*
+etc/smartdns/ip-set/*
+etc/adguardhome/data/*
+EOF
+	# User excludes
+	append_exclude() { [ -n "$1" ] && echo "$1" >>"$excludes"; }
+	config_list_foreach "main" exclude append_exclude
+
+	if [ "$dry" = "1" ]; then
+		echo "target=$target/$subdir"
+		echo "include_config=$include_config include_docker=$include_docker include_opt=$include_opt include_iptv=$include_iptv"
+		echo "mode=$mode data_paths=$data_paths"
+		echo "--- files ---"
+		cat "$list"
+		echo "--- excludes ---"
+		cat "$excludes"
+		rm -rf "$tmp"
+		return 0
+	fi
+
+	mkdir -p "$dir" || { log "cannot create $dir"; exit 1; }
+	tmpfile="$dir/.$file.tmp.$$"
+	trap 'maintenance_release; rm -rf "$tmp"; rm -f "$tmpfile"; rm -f /s20p-backup.manifest' EXIT
+
+	{
+		echo "S20P_BACKUP=1"
+		echo "MODE=$mode"
+		echo "DATA_PATHS=$data_paths"
+		echo "INCLUDES=config=$include_config,docker=$include_docker,opt=$include_opt,iptv=$include_iptv"
+		echo "VERSION=$(sed -n 's/^DISTRIB_DESCRIPTION=//p' /etc/openwrt_release 2>/dev/null | tr -d '\"')"
+		echo "DATE=$ts"
+	} >/s20p-backup.manifest
+	grep -qx 's20p-backup.manifest' "$list" || echo 's20p-backup.manifest' >>"$list"
+
+	tar --exclude-from="$excludes" -czf "$tmpfile" -C / -T "$list" 2>/dev/null \
+		|| { log "tar failed"; exit 1; }
+	rm -f /s20p-backup.manifest
+	tar -tzf "$tmpfile" >"$tmp/archive.list" 2>/dev/null \
+		|| { log "archive verification failed"; exit 1; }
+
+	if [ "$include_config" = "1" ]; then
+		grep -qx "etc/config/network" "$tmp/archive.list" || {
+			log "exclude list removed required etc/config/network"
+			exit 1
+		}
+	fi
+	mv "$tmpfile" "$dir/$file" || { log "cannot finalize archive"; exit 1; }
+
+	if command -v apk >/dev/null 2>&1; then
+		apk info >"$tmp/packages.raw" 2>/dev/null || {
+			rm -f "$dir/$file"; log "package list generation failed"; exit 1; }
+		sort -u "$tmp/packages.raw" >"$dir/packages-$host-$ts.txt" || {
+			rm -f "$dir/$file"; log "package list generation failed"; exit 1; }
+	else
+		opkg list-installed >"$tmp/packages.raw" 2>/dev/null || {
+			rm -f "$dir/$file"; log "package list generation failed"; exit 1; }
+		awk '{print $1}' "$tmp/packages.raw" >"$dir/packages-$host-$ts.txt" || {
+			rm -f "$dir/$file"; log "package list generation failed"; exit 1; }
+	fi
+	[ -s "$dir/packages-$host-$ts.txt" ] || {
+		rm -f "$dir/$file"; log "package list is empty"; exit 1; }
+	{
+		echo "host=$host"
+		echo "date=$ts"
+		echo "mode=$mode"
+		echo "data_paths=$data_paths"
+		echo "includes=config=$include_config,docker=$include_docker,opt=$include_opt,iptv=$include_iptv"
+		echo "version=$(sed -n 's/^DISTRIB_DESCRIPTION=//p' /etc/openwrt_release 2>/dev/null | tr -d '\"')"
+		echo "release=$(sed -n 's/^DISTRIB_RELEASE=//p' /etc/openwrt_release 2>/dev/null | tr -d '\"')"
+		echo "target=$(sed -n 's/^DISTRIB_TARGET=//p' /etc/openwrt_release 2>/dev/null | tr -d '\"')"
+		echo "arch=$(apk --print-arch 2>/dev/null || uname -m)"
+		echo "board=$(ubus call system board 2>/dev/null | jsonfilter -e '@.board_name' 2>/dev/null)"
+		echo "size=$(wc -c <"$dir/$file" 2>/dev/null)"
+	} >"$dir/meta-$host-$ts.txt" || {
+		rm -f "$dir/$file"; log "metadata generation failed"; exit 1; }
+	if command -v sha256sum >/dev/null 2>&1; then
+		(cd "$dir" && sha256sum "$file" >"$file.sha256") || {
+			rm -f "$dir/$file"; log "checksum generation failed"; exit 1; }
+	fi
+
+	ls -1t "$dir"/config-*.tar.gz 2>/dev/null | tail -n +$((keep + 1)) | while read -r f; do
+		rm -f "$f"
+		b=$(basename "$f" .tar.gz)
+		s=${b#config-}
+		rm -f "$dir/packages-$s.txt" "$dir/meta-$s.txt" "$f.sha256"
+	done
+
+	log "backup ok: $dir/$file ($(wc -c <"$dir/$file") bytes)"
+	echo "$dir/$file"
+}
+
+case "${1:-}" in
+	schedule) write_schedule ;;
+	status) status_cfg ;;
+	--dry-run) do_run 1 ;;
+	"") do_run 0 ;;
+	*) echo "usage: $0 [schedule|status|--dry-run]" >&2; exit 1 ;;
+esac
+exit 0
